@@ -350,21 +350,28 @@ def test_unconfigured_events_are_logged_not_sent(caplog):
     assert any("not forwarded" in r.message for r in caplog.records)
 
 
-def test_unread_resource_changes_are_logged_not_sent(caplog):
-    before = {
-        **IDLE_LINKS,
-        "/course/vs/0": {"x.com.samsung.da.options": ["HeatX_Off"]},
-        "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "0"},
-    }
+def test_resource_changes_are_logged_not_sent(caplog):
+    before = {**IDLE_LINKS, "/course/vs/0": {"x.com.samsung.da.options": ["HeatX_Off"]}}
     after = {**before, "/course/vs/0": {"x.com.samsung.da.options": ["HeatX_On"]}}
     cfg = make_cfg(events=frozenset(ALL_EVENTS))  # even with everything enabled
     bridge, sender, _ = make_bridge(dict(before), cfg)
+
+    def changed():
+        return [r.message for r in caplog.records if r.message.startswith("resource changed")]
+
     with caplog.at_level(logging.INFO, logger="test"):
         bridge.seed(FakeSession(before))
-        assert not [r for r in caplog.records if "unread" in r.message]  # baseline only
+        assert changed() == []  # the first read is only a baseline
         bridge.seed(FakeSession(after))  # e.g. a reconnect
-    lines = [r.message for r in caplog.records if "unread" in r.message]
-    assert lines == ["unread resource changed (seed): /course/vs/0 options: -HeatX_Off +HeatX_On"]
+        # Read by the bridge but no event: still logged.
+        deliver(bridge, "/wm/jobbeginingstatus/vs/0", {"x.com.samsung.da.currentStatus": "Ready"})
+        # A countdown tick: not logged.
+        tick = with_state(IDLE_LINKS, "Ready", remaining="02:35:00")
+        deliver(bridge, "/operational/state/vs/0", tick["/operational/state/vs/0"])
+    assert changed() == [
+        "resource changed (seed): /course/vs/0 options: -HeatX_Off +HeatX_On",
+        "resource changed (observe): /wm/jobbeginingstatus/vs/0 currentStatus: 'None' -> 'Ready'",
+    ]
     assert messages(sender) == ["Status: Bridge Started"]
 
 

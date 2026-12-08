@@ -14,11 +14,11 @@ All notable changes to this project are recorded here. The format follows
   `Last Drum Clean` date and an `Action`. Read from the `WashingTimes`,
   `DrumCleanProposal` and `DrumCleanLog` options of `/course/vs/0`.
   Normal priority, rate-limited separately from errors.
-- An INFO log line, `unread resource changed (<source>): <resource>
-  <field>: <old> -> <new>`, for every field that changes in a resource the
-  bridge doesn't fully decode. Lists show only the entries that left (`-`) and arrived
-  (`+`). Live power and water readings are left out because they change
-  on every read during a cycle.
+- Every field change the appliance reports is logged at INFO as
+  `resource changed (<source>): <resource> <field>: <old> -> <new>`.
+  Lists show only the entries that left (`-`) and arrived (`+`). The
+  per-minute countdown fields (`remainingTime`, `progressPercentage`,
+  `delayEndTime`) and the power and water readings are left out.
 
 ## [1.1.0] - 2026-10-14
 

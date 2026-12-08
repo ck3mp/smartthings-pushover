@@ -104,7 +104,7 @@ class ApplianceBridge:
 
         self._state_lock = threading.Lock()
         self._last_state: appliance.ApplianceState | None = None
-        self._last_unread: dict[str, dict[str, Any]] | None = None
+        self._last_watched: dict[str, dict[str, Any]] | None = None
         self._seeded_once = False
 
         self.session: Any | None = None
@@ -385,7 +385,7 @@ class ApplianceBridge:
     def _evaluate(self, source: str, *, outage_s: float | None = None) -> None:
         with self._state_lock:
             links = self.cache.snapshot()
-            self._log_unread_changes(links, source)
+            self._log_resource_changes(links, source)
             cur = appliance.flatten(links)
             prev = self._last_state
             if prev == cur:
@@ -412,17 +412,18 @@ class ApplianceBridge:
             self.event_count += 1
             self._dispatch(ev)
 
-    def _log_unread_changes(self, links: dict[str, dict[str, Any]], source: str) -> None:
-        """Log every field that changed in the resources no event reads.
-        The first snapshot is only a baseline. Those resources are only
-        refreshed by the 5-minute sweep (and a reseed), so this costs a
-        line or two per cycle at most."""
-        cur = appliance.unread_resources(links)
-        prev, self._last_unread = self._last_unread, cur
+    def _log_resource_changes(self, links: dict[str, dict[str, Any]], source: str) -> None:
+        """Log every field that changed anywhere in the tree, except the
+        per-minute counters (see `appliance.watched_resources`). A field
+        shows up at the cadence it is read: operational state every 1-2 s,
+        warm resources every 15 s, everything else at the 5-minute sweep.
+        The first snapshot is only a baseline."""
+        cur = appliance.watched_resources(links)
+        prev, self._last_watched = self._last_watched, cur
         if prev is None:
             return
         for line in appliance.resource_changes(prev, cur):
-            self.log.info("unread resource changed (%s): %s", source, line)
+            self.log.info("resource changed (%s): %s", source, line)
 
     def _persist_tracker(self) -> None:
         if self._store is None:

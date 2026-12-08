@@ -131,10 +131,13 @@ On the Docker host:
    ```
 
    A health line per appliance follows every five minutes with connection,
-   poll and notification counters. A field that changes in a resource the
-   bridge doesn't fully decode is logged as an `unread resource changed`
-   line, for example `/course/vs/0 options: -WashingTimes_36
-   +WashingTimes_37`, so new appliance behaviour still shows up.
+   poll and notification counters. Every field the appliance reports is
+   logged when it changes, as a `resource changed` line such as
+   `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`; only the
+   per-minute countdown and the power and water readings are left out.
+   When something shows up in the SmartThings app but not in Pushover, the
+   log shows what the appliance reported around that time, or that it
+   reported nothing.
 
 4. Check Pushover end to end:
 
@@ -142,7 +145,9 @@ On the Docker host:
    docker compose run --rm smartthings-pushover smartthings-pushover --test-notify
    ```
 
-Upgrade later with `docker compose pull && docker compose up -d`.
+Upgrade later with `docker compose pull && docker compose up -d`. That
+recreates the container and discards its log, so save the log first
+(`docker compose logs > smartthings-pushover.log`) if you might need it.
 
 ### Using Docker secrets for the Pushover keys
 
@@ -424,8 +429,8 @@ it alone.
   2026-12-08 had no heat-exchanger, filter or cycle-count field). It most
   likely comes from SmartThings Home Care in the cloud, which the dryer
   advertises (`supportedModes: HOMECARE_WIZARD_V2`), so the bridge can't
-  forward it. If a later firmware exposes it, an `unread resource changed`
-  line will show where.
+  forward it. If a later firmware exposes it, a `resource changed` line
+  will show where.
 - **Unverified so far:** a natural dryer finish, and what `delayEndTime`
   reports once a delayed cycle actually begins. Neither affects the start
   or finish notifications, which key on the progress step.

@@ -38,8 +38,8 @@ __all__ = [
     "poll_tiers",
     "resource_changes",
     "supported_course_codes",
-    "unread_resources",
     "warm_paths",
+    "watched_resources",
 ]
 
 STATE_PATH = ("operational", "state", "vs", "0")
@@ -318,40 +318,34 @@ def _compact(v: Any) -> str:
     return str(v)
 
 
-# Resources `flatten()` reads in full, plus ones whose fields change on
-# every sweep during a cycle (live power draw, water use).
-# `unread_resources()` leaves these out.
-_READ_OR_NOISY = frozenset(
-    {
-        "/" + "/".join(STATE_PATH),
-        "/power/vs/0",
-        "/kidslock/vs/0",
-        "/remotectrl/vs/0",
-        ALARMS_HREF,
-        "/washer/vs/0",
-        "/wm/jobbeginingstatus/vs/0",
-        "/energy/consumption/vs/0",
-        "/water/consumption/vs/0",
-        *(ks.course_href for ks in KIND_SPECS.values()),
-    }
-)
+# Left out of the change log: they change every minute or so during a
+# cycle and add nothing the state, phase and health lines don't already
+# say (live power and water readings, the countdown fields).
+_COUNTER_RESOURCES = frozenset({"/energy/consumption/vs/0", "/water/consumption/vs/0"})
+_COUNTER_FIELDS: dict[str, frozenset[str]] = {
+    "/" + "/".join(STATE_PATH): frozenset(
+        {_DA + "remainingTime", _DA + "progressPercentage", _DA + "delayEndTime"}
+    ),
+}
 _ABSENT = object()
 
 
-def unread_resources(links: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """The part of the tree the bridge doesn't decode in full: every
-    vendor `/vs/0` resource outside `_READ_OR_NOISY` (the OCF-standard
-    `/<x>/0` paths only mirror vendor ones). `/course/vs/0` stays in:
-    only three of its ~40 options are read (the drum-clean counter).
-    The bridge logs changes here so appliance
-    behaviour nothing decodes yet, such as a maintenance flag, still
-    shows up in the log. Added after a SmartThings heat-exchanger
-    reminder for the DV80 (2026-12-03) left nothing in the bridge log."""
-    return {
-        href: dict(rep)
-        for href, rep in links.items()
-        if href.endswith("/vs/0") and href not in _READ_OR_NOISY and isinstance(rep, Mapping)
-    }
+def watched_resources(links: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """What the bridge logs changes of: every field of every vendor
+    `/vs/0` resource (the OCF-standard `/<x>/0` paths only mirror them),
+    minus the counters above. Added after a SmartThings heat-exchanger
+    reminder for the DV80 (2026-12-03) left nothing in the bridge log.
+    With every local change logged, the log shows either what the
+    appliance reported or that it reported nothing."""
+    out: dict[str, dict[str, Any]] = {}
+    for href, rep in links.items():
+        if not href.endswith("/vs/0") or href in _COUNTER_RESOURCES:
+            continue
+        if not isinstance(rep, Mapping):
+            continue
+        skip = _COUNTER_FIELDS.get(href, frozenset())
+        out[href] = {k: v for k, v in rep.items() if k not in skip}
+    return out
 
 
 def _show(v: Any) -> str:
@@ -367,7 +361,7 @@ def _show(v: Any) -> str:
 def resource_changes(
     prev: Mapping[str, Mapping[str, Any]], cur: Mapping[str, Mapping[str, Any]]
 ) -> list[str]:
-    """One line per changed field between two `unread_resources()` views,
+    """One line per changed field between two `watched_resources()` views,
     e.g. `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`. Lists
     show only the entries that left (-) and arrived (+)."""
     out: list[str] = []

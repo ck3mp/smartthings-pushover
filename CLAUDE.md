@@ -49,8 +49,24 @@ Captured so far:
 - `/course/vs/0` options `WashingTimes_N`, `DrumCleanProposal_40`,
   `DrumCleanLog_<ISO>|…` → `maintenance` (Drum Clean Due) when N reaches
   the proposal (WW80, 2026-12-08). The DV80's SmartThings heat-exchanger
-  reminder is not in its local tree; changes the bridge doesn't decode
-  are logged as `unread resource changed`.
+  reminder is not in its local tree.
+
+## Debugging a missed notification
+
+The user will bring the container log (often an HTML export from the NAS)
+and the time a notification appeared in the SmartThings app. Every field
+the appliance reports locally is logged when it changes, as
+`resource changed (<source>): <href> <field>: <old> -> <new>` (except
+the countdown fields and power/water readings). Fields are read at
+different cadences: operational state every 1-2 s, warm resources every
+15 s, everything else (e.g. `/course/vs/0`) only at the 5-minute sweep,
+so look up to 5 minutes after the app's time. Check the window also has
+`sweep complete` lines, no `timeout` / `session error` warnings, and a
+`health:` line with `connected=True`. If all that holds and no
+`resource changed` line appears, the appliance didn't report it locally
+(SmartThings cloud, as with the DV80 heat-exchanger reminder). To see
+fields that never changed, raw-dump `/device/0` with the NAS container
+stopped (one DTLS client only).
 
 ## Versioning and releases
 

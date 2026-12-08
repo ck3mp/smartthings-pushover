@@ -217,7 +217,7 @@ def test_kind_registry_drives_paths():
         assert appliance.warm_paths(kind)[-1] == appliance.observe_paths(kind)[-2]
 
 
-# ---- unread resources ------------------------------------------------------
+# ---- change log ------------------------------------------------------------
 # Verbatim `x.com.samsung.da.options` of /course/vs/0 on the WW80CGC04DAEEU,
 # read on 2026-12-08: 36 washes since the last Drum Clean, one proposed at 40.
 WW80_COURSE_OPTIONS = [
@@ -278,22 +278,28 @@ def with_options(links, options):
     return links
 
 
-def test_unread_resources_skip_read_mirrored_and_noisy():
+def test_watched_resources_skip_mirrors_and_counters():
     links = {
         **IDLE_LINKS,
         "/power/0": {"value": False},
         "/water/consumption/vs/0": {"x.com.samsung.da.cumulativeWater": "12873700"},
-        "/course/vs/0": {"x.com.samsung.da.options": ["WashingTimes_36"]},
         "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "0"},
     }
-    assert sorted(appliance.unread_resources(links)) == ["/course/vs/0", "/otninformation/vs/0"]
-    # Every resource an event is built from is excluded.
-    assert not set(appliance.unread_resources(IDLE_LINKS)) & set(IDLE_LINKS)
-    assert not set(appliance.unread_resources(DRYER_LINKS)) - {"/course/vs/0"}
+    view = appliance.watched_resources(links)
+    assert "/power/0" not in view  # OCF mirror of /power/vs/0
+    assert "/energy/consumption/vs/0" not in view
+    assert "/water/consumption/vs/0" not in view
+    assert view["/otninformation/vs/0"] == {"x.com.samsung.da.newVersionAvailable": "0"}
+    assert view["/power/vs/0"] == {"x.com.samsung.da.power": "Off"}
+    # The countdown fields are dropped; the rest of the state is kept.
+    assert view["/operational/state/vs/0"] == {
+        "x.com.samsung.da.state": "Ready",
+        "x.com.samsung.da.progress": "None",
+    }
 
 
 def test_resource_changes_lines():
-    before = appliance.unread_resources(
+    before = appliance.watched_resources(
         {
             **with_options(IDLE_LINKS, WW80_COURSE_OPTIONS),
             "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "0"},
@@ -301,7 +307,7 @@ def test_resource_changes_lines():
         }
     )
     opts = [o.replace("WashingTimes_36", "WashingTimes_37") for o in WW80_COURSE_OPTIONS]
-    after = appliance.unread_resources(
+    after = appliance.watched_resources(
         {
             **with_options(IDLE_LINKS, opts),
             "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "1"},
