@@ -78,6 +78,7 @@ services:
       # ---- Tuning (defaults are fine) -------------------------------------
       TZ: "Europe/London"             # your zone; used by QUIET_HOURS and log timestamps
       LOG_LEVEL: "INFO"               # DEBUG shows every OBSERVE push and poll
+      LOG_RETENTION_DAYS: "28"        # daily log files kept in ./data/logs
       HEALTH_INTERVAL_S: "300"        # health log line cadence
       HOT_POLL_S: "2"                 # state poll interval while idle
       HOT_POLL_ACTIVE_S: "1"          # state poll interval during a cycle

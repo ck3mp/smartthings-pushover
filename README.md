@@ -117,6 +117,7 @@ On the Docker host:
    seeded within a few seconds:
 
    ```
+   INFO    main      logging to /data/logs, one file per day, keeping 28 days
    INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started,maintenance
    INFO    main      washer: Washing machine @ 192.168.1.50:auto
    INFO    main      dryer: Tumble dryer @ 192.168.1.51:auto
@@ -139,6 +140,11 @@ On the Docker host:
    log shows what the appliance reported around that time, or that it
    reported nothing.
 
+   The same log is written to `./data/logs`, one file per day
+   (`smartthings-pushover-2026-12-08.log`) in the container's `TZ`. Files
+   older than `LOG_RETENTION_DAYS` (28) are deleted at start-up and at
+   midnight; nothing else in that folder is touched.
+
 4. Check Pushover end to end:
 
    ```sh
@@ -146,8 +152,8 @@ On the Docker host:
    ```
 
 Upgrade later with `docker compose pull && docker compose up -d`. That
-recreates the container and discards its log, so save the log first
-(`docker compose logs > smartthings-pushover.log`) if you might need it.
+recreates the container, which discards `docker compose logs`; the daily
+files in `./data/logs` are kept.
 
 ### Using Docker secrets for the Pushover keys
 
@@ -192,6 +198,8 @@ client is already talking to it). At least one must be enabled.
 | `LOG_LEVEL`      | INFO    | DEBUG, INFO, WARNING or ERROR                               |
 | `CERT_PATH` / `KEY_PATH` | /config/client_fullchain.pem, /config/client.key | Cert location inside the container |
 | `STATE_DIR`      | /data (image) | Where cycle trackers persist; blank disables            |
+| `LOG_DIR`        | `STATE_DIR`/logs | Daily log files, `smartthings-pushover-YYYY-MM-DD.log`; none without `STATE_DIR` |
+| `LOG_RETENTION_DAYS` | 28   | Daily log files kept, today included (minimum 1)            |
 | `HEARTBEAT_PATH` | /tmp/smartthings-pushover.heartbeat | File the health check inspects |
 | `HEALTH_INTERVAL_S` | 300  | Health log cadence (minimum 30)                             |
 | `HOT_POLL_S` / `HOT_POLL_ACTIVE_S` | 2 / 1 | State poll interval idle / during a cycle (minimum 0.5) |

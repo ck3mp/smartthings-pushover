@@ -25,6 +25,7 @@ from . import __version__
 from .config import ALL_EVENTS, ApplianceConfig, Config, ConfigError
 from .health import Heartbeat
 from .kinds import KINDS
+from .logfile import DailyFileHandler
 from .pushover import Notification, NullSender, PushoverError, PushoverSender, send_once
 
 HEARTBEAT_EVERY_S = 10.0
@@ -53,12 +54,16 @@ def load_env_file(path: str, environ: MutableMapping[str, str] | None = None) ->
     return count
 
 
+LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)-9s %(message)s"
+LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
+
+
 def _setup_logging(level: str) -> None:
     root_level = getattr(logging, level, logging.INFO)
     logging.basicConfig(
         level=root_level,
-        format="%(asctime)s %(levelname)-7s %(name)-9s %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
+        format=LOG_FORMAT,
+        datefmt=LOG_DATEFMT,
         stream=sys.stdout,
     )
     # The library's DTLS layer is chatty at DEBUG; never let it go below
@@ -158,6 +163,28 @@ def _print_courses(app: ApplianceConfig, state: Any, codes: list[str]) -> None:
         print("\n  All courses named.")
     if unknown:
         print(f"  {var} has codes the {app.kind} does not advertise: {', '.join(unknown)}")
+
+
+def _add_file_log(cfg: Config, log: logging.Logger) -> DailyFileHandler | None:
+    """Also write the log to one file per day under LOG_DIR, so it
+    survives the container being recreated. A directory that can't be
+    written is reported and skipped; stdout logging carries on."""
+    if not cfg.log_dir:
+        return None
+    try:
+        handler = DailyFileHandler(cfg.log_dir, cfg.log_retention_days)
+    except OSError as e:
+        log.warning("file logging off: cannot write to %s: %s", cfg.log_dir, e)
+        return None
+    handler.setFormatter(logging.Formatter(LOG_FORMAT, LOG_DATEFMT))
+    logging.getLogger().addHandler(handler)
+    log.info(
+        "logging to %s, one file per day, keeping %d days%s",
+        cfg.log_dir,
+        cfg.log_retention_days,
+        f" (removed {len(handler.pruned)} older)" if handler.pruned else "",
+    )
+    return handler
 
 
 def _healthcheck() -> int:
@@ -292,4 +319,5 @@ def main(argv: list[str] | None = None) -> int:
             print(f"config error: no enabled appliance matches --dump {args.dump}", file=sys.stderr)
             return 1
         return _dump(cfg, kinds)
+    _add_file_log(cfg, log)
     return _run(cfg, log)

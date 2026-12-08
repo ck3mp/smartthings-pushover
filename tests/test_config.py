@@ -18,7 +18,7 @@ from smartthings_pushover.config import (
 REQUIRED = {"WASHER_IP": "192.168.1.50", "PUSHOVER_TOKEN": "t", "PUSHOVER_USER": "u"}
 PREFIXES = ("WASHER_", "DRYER_", "PUSHOVER_", "EVENTS",
             "EVENT_PRIORITIES", "QUIET_", "STARTUP_NOTIFY", "OFFLINE_AFTER_S", "HEALTH_INTERVAL_S",
-            "PING_INTERVAL_S", "HOT_POLL", "LOG_LEVEL", "CERT_PATH", "KEY_PATH", "STATE_DIR",
+            "PING_INTERVAL_S", "HOT_POLL", "LOG_", "CERT_PATH", "KEY_PATH", "STATE_DIR",
             "HEARTBEAT_PATH", "ALARM_REPEAT_S")
 
 
@@ -150,6 +150,20 @@ def test_log_level_whitelist(env):
     assert Config.from_env().log_level == "WARNING"
     env.setenv("LOG_LEVEL", "disable")
     with pytest.raises(ConfigError, match="LOG_LEVEL"):
+        Config.from_env()
+
+
+def test_log_dir_follows_state_dir(env):
+    assert Config.from_env().log_dir is None
+    env.setenv("STATE_DIR", "/data")
+    cfg = Config.from_env()
+    assert cfg.log_dir == "/data/logs" and cfg.log_retention_days == 28
+    env.setenv("LOG_DIR", "/var/log/stp")
+    env.setenv("LOG_RETENTION_DAYS", "7")
+    cfg = Config.from_env()
+    assert cfg.log_dir == "/var/log/stp" and cfg.log_retention_days == 7
+    env.setenv("LOG_RETENTION_DAYS", "0")
+    with pytest.raises(ConfigError, match="LOG_RETENTION_DAYS"):
         Config.from_env()
 
 

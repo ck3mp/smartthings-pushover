@@ -14,6 +14,11 @@ All notable changes to this project are recorded here. The format follows
   `Last Drum Clean` date and an `Action`. Read from the `WashingTimes`,
   `DrumCleanProposal` and `DrumCleanLog` options of `/course/vs/0`.
   Normal priority, rate-limited separately from errors.
+- The log is also written to one file per day,
+  `smartthings-pushover-YYYY-MM-DD.log`, in `LOG_DIR` (default
+  `STATE_DIR/logs`, so `/data/logs` in the image), and survives the
+  container being recreated. Files older than `LOG_RETENTION_DAYS`
+  (default 28) are deleted at start-up and at midnight.
 - Every field change the appliance reports is logged at INFO as
   `resource changed (<source>): <resource> <field>: <old> -> <new>`.
   Lists show only the entries that left (`-`) and arrived (`+`). The

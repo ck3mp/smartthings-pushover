@@ -53,8 +53,11 @@ Captured so far:
 
 ## Debugging a missed notification
 
-The user will bring the container log (often an HTML export from the NAS)
-and the time a notification appeared in the SmartThings app. Every field
+The user will bring the log and the time a notification appeared in the
+SmartThings app. The log is either the daily files from the NAS's
+`data/logs/smartthings-pushover-YYYY-MM-DD.log` (28 days kept, local
+`TZ`) or a container-log export (often HTML), which only covers the
+container since it was last recreated. Every field
 the appliance reports locally is logged when it changes, as
 `resource changed (<source>): <href> <field>: <old> -> <new>` (except
 the countdown fields and power/water readings). Fields are read at
