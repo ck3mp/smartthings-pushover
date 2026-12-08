@@ -215,3 +215,105 @@ def test_delay_waiting():
 def test_kind_registry_drives_paths():
     for kind in appliance.KINDS:
         assert appliance.warm_paths(kind)[-1] == appliance.observe_paths(kind)[-2]
+
+
+# ---- unread resources ------------------------------------------------------
+# Verbatim `x.com.samsung.da.options` of /course/vs/0 on the WW80CGC04DAEEU,
+# read on 2026-12-08: 36 washes since the last Drum Clean, one proposed at 40.
+WW80_COURSE_OPTIONS = [
+    "DeviceType_0167",
+    "UpdateAllow_NotAllowed",
+    "Course_1C",
+    "LaundryOutTime_0",
+    "SeamlessControl_Enable",
+    "KidsLockBypass_On",
+    "WashingTimes_36",
+    "DrumCleanProposal_40",
+    "DetergentOnce_0",
+    "DetergentLeft_0",
+    "DetergentBase_0",
+    "DetergentAlarm_Off",
+    "DetergentType_0",
+    "DetergentTotal_0",
+    "SoftenerOnce_0",
+    "SoftenerLeft_0",
+    "SoftenerBase_0",
+    "SoftenerAlarm_Off",
+    "SoftenerType_0",
+    "SoftenerTotal_0",
+    "SpecialFunction_4",
+    "AvailableDelayTime_156",
+    "BubbleSoak_Off",
+    "LaundryPlannerUserSetTime_0",
+    "ProgressTimeSet_4208708204E6A20378",
+    "SendToDevice_Off",
+    "GMT_00",
+    "PreWashSetting_Off",
+    "IntensiveSetting_Off",
+    "CloudCourse_00040A0649404D134AB84C0035F004F005F0AC00",
+    "CloudExtraCourse_0A5C286B2D0C55301A",
+    "OneTimeCloudCourse_FFFF1B0049004D004A804C0035F004F005F0AC00",
+    "BubbleSoakSet_00F0F0F00000F0F000000000F000",
+    "EnergyLevelSet_050304040501050404030201020401",
+    "MostUsed_1B841E923FA67F00000000000000",
+    "PreWashAvailableSet_F0F0F0F00000F0F000F0F000F000",
+    "IntensiveAvailableSet_F0F0F0F00000F0F000F0F000F000",
+    "TextureLevel_None",
+    "SavingModeCondition_010102151C1BA0961C8F251C0A061A207F5C55656B0C2D3034030149035E2830",
+    "SavingMode_Off",
+    "WelcomeLighting_1",
+    "SupportedWelcomeLighting_000102",
+    "GeoFenceAlarm",
+    "UsagesDB_ok",
+    "EnergyKW_396",
+    "DrumCleanLog_2025-12-03T14:54:35|2026-03-12T12:17:18|2026-06-10T17:10:12"
+    "|2026-09-05T18:21:15|2026-09-24T18:33:21",
+    "TimeSync_NotSupported",
+]
+
+
+def with_options(links, options):
+    links = {k: dict(v) for k, v in links.items()}
+    links["/course/vs/0"] = {"x.com.samsung.da.options": list(options)}
+    return links
+
+
+def test_unread_resources_skip_read_mirrored_and_noisy():
+    links = {
+        **IDLE_LINKS,
+        "/power/0": {"value": False},
+        "/water/consumption/vs/0": {"x.com.samsung.da.cumulativeWater": "12873700"},
+        "/course/vs/0": {"x.com.samsung.da.options": ["WashingTimes_36"]},
+        "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "0"},
+    }
+    assert sorted(appliance.unread_resources(links)) == ["/course/vs/0", "/otninformation/vs/0"]
+    # Every resource an event is built from is excluded.
+    assert not set(appliance.unread_resources(IDLE_LINKS)) & set(IDLE_LINKS)
+    assert not set(appliance.unread_resources(DRYER_LINKS)) - {"/course/vs/0"}
+
+
+def test_resource_changes_lines():
+    before = appliance.unread_resources(
+        {
+            **with_options(IDLE_LINKS, WW80_COURSE_OPTIONS),
+            "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "0"},
+            "/setting/vs/0": {},
+        }
+    )
+    opts = [o.replace("WashingTimes_36", "WashingTimes_37") for o in WW80_COURSE_OPTIONS]
+    after = appliance.unread_resources(
+        {
+            **with_options(IDLE_LINKS, opts),
+            "/otninformation/vs/0": {"x.com.samsung.da.newVersionAvailable": "1"},
+            "/setting/vs/0": {"x.com.samsung.da.filterAlarm": "On"},
+            "/new/vs/0": {"x.com.samsung.da.items": [{"x.com.samsung.da.id": "0"}]},
+        }
+    )
+    assert appliance.resource_changes(before, after) == [
+        "/course/vs/0 options: -WashingTimes_36 +WashingTimes_37",
+        "/new/vs/0 appeared: {items={id=0}}",
+        "/otninformation/vs/0 newVersionAvailable: '0' -> '1'",
+        "/setting/vs/0 filterAlarm: <absent> -> 'On'",
+    ]
+    assert appliance.resource_changes(after, before)[1] == "/new/vs/0 gone"
+    assert appliance.resource_changes(before, before) == []

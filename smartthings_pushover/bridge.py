@@ -104,6 +104,7 @@ class ApplianceBridge:
 
         self._state_lock = threading.Lock()
         self._last_state: appliance.ApplianceState | None = None
+        self._last_unread: dict[str, dict[str, Any]] | None = None
         self._seeded_once = False
 
         self.session: Any | None = None
@@ -376,7 +377,9 @@ class ApplianceBridge:
 
     def _evaluate(self, source: str, *, outage_s: float | None = None) -> None:
         with self._state_lock:
-            cur = self.current_state()
+            links = self.cache.snapshot()
+            self._log_unread_changes(links, source)
+            cur = appliance.flatten(links)
             prev = self._last_state
             if prev == cur:
                 return
@@ -401,6 +404,18 @@ class ApplianceBridge:
         for ev in events:
             self.event_count += 1
             self._dispatch(ev)
+
+    def _log_unread_changes(self, links: dict[str, dict[str, Any]], source: str) -> None:
+        """Log every field that changed in the resources no event reads.
+        The first snapshot is only a baseline. Those resources are only
+        refreshed by the 5-minute sweep (and a reseed), so this costs a
+        line or two per cycle at most."""
+        cur = appliance.unread_resources(links)
+        prev, self._last_unread = self._last_unread, cur
+        if prev is None:
+            return
+        for line in appliance.resource_changes(prev, cur):
+            self.log.info("unread resource changed (%s): %s", source, line)
 
     def _persist_tracker(self) -> None:
         if self._store is None:

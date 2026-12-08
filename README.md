@@ -131,7 +131,10 @@ On the Docker host:
    ```
 
    A health line per appliance follows every five minutes with connection,
-   poll and notification counters.
+   poll and notification counters. A field that changes in a resource no
+   event reads is logged as an `unread resource changed` line, for
+   example `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`, so
+   appliance behaviour the bridge doesn't decode yet still shows up.
 
 4. Check Pushover end to end:
 

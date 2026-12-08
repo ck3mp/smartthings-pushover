@@ -35,13 +35,17 @@ __all__ = [
     "observe_paths",
     "parse_hms",
     "poll_tiers",
+    "resource_changes",
     "supported_course_codes",
+    "unread_resources",
     "warm_paths",
 ]
 
 STATE_PATH = ("operational", "state", "vs", "0")
 SEED_PATH = ("device", "0")
 ALARMS_HREF = "/alarms/vs/0"
+COURSE_OPTIONS_HREF = "/course/vs/0"
+_DA = "x.com.samsung.da."
 
 _COMMON_WARM: tuple[tuple[str, ...], ...] = (
     ("power", "vs", "0"),
@@ -158,7 +162,7 @@ def supported_course_codes(links: Mapping[str, Mapping[str, Any]]) -> list[str]:
     codes are meaningful to us; the fields are ignored. Returns [] if the
     blob is missing or not in that shape.
     """
-    rep = links.get("/course/vs/0") or {}
+    rep = links.get(COURSE_OPTIONS_HREF) or {}
     raw = rep.get("x.com.samsung.da.supportedOptions")
     if isinstance(raw, list | tuple):
         raw = "".join(str(x) for x in raw)
@@ -267,6 +271,81 @@ def _compact(v: Any) -> str:
             + "}"
         )
     return str(v)
+
+
+# Resources `flatten()` reads in full, plus ones whose fields change on
+# every sweep during a cycle (live power draw, water use).
+# `unread_resources()` leaves these out.
+_READ_OR_NOISY = frozenset(
+    {
+        "/" + "/".join(STATE_PATH),
+        "/power/vs/0",
+        "/kidslock/vs/0",
+        "/remotectrl/vs/0",
+        ALARMS_HREF,
+        "/washer/vs/0",
+        "/wm/jobbeginingstatus/vs/0",
+        "/energy/consumption/vs/0",
+        "/water/consumption/vs/0",
+        *(ks.course_href for ks in KIND_SPECS.values()),
+    }
+)
+_ABSENT = object()
+
+
+def unread_resources(links: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The part of the tree no event is built from: every vendor `/vs/0`
+    resource outside `_READ_OR_NOISY` (the OCF-standard `/<x>/0` paths
+    only mirror vendor ones). The bridge logs changes here so appliance
+    behaviour nothing decodes yet, such as a maintenance flag, still
+    shows up in the log. Added after a SmartThings heat-exchanger
+    reminder for the DV80 (2026-12-03) left nothing in the bridge log."""
+    return {
+        href: dict(rep)
+        for href, rep in links.items()
+        if href.endswith("/vs/0") and href not in _READ_OR_NOISY and isinstance(rep, Mapping)
+    }
+
+
+def _show(v: Any) -> str:
+    if v is _ABSENT:
+        return "<absent>"
+    if isinstance(v, list | tuple):
+        return "[" + _compact(v) + "]"
+    if isinstance(v, Mapping):
+        return _compact(v)
+    return repr(v)
+
+
+def resource_changes(
+    prev: Mapping[str, Mapping[str, Any]], cur: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """One line per changed field between two `unread_resources()` views,
+    e.g. `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`. Lists
+    show only the entries that left (-) and arrived (+)."""
+    out: list[str] = []
+    for href in sorted(prev.keys() | cur.keys()):
+        p, c = prev.get(href), cur.get(href)
+        if p == c:
+            continue
+        if p is None:
+            out.append(f"{href} appeared: {_show(c)}")
+            continue
+        if c is None:
+            out.append(f"{href} gone")
+            continue
+        for key in sorted(p.keys() | c.keys()):
+            pv, cv = p.get(key, _ABSENT), c.get(key, _ABSENT)
+            if pv == cv:
+                continue
+            label = f"{href} {key.replace(_DA, '')}"
+            if isinstance(pv, list) and isinstance(cv, list):
+                parts = [f"-{_compact(x)}" for x in pv if x not in cv]
+                parts += [f"+{_compact(x)}" for x in cv if x not in pv]
+                out.append(f"{label}: {' '.join(parts) or 'reordered'}")
+            else:
+                out.append(f"{label}: {_show(pv)} -> {_show(cv)}")
+    return out
 
 
 def flatten(links: Mapping[str, Mapping[str, Any]]) -> ApplianceState:

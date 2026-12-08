@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An INFO log line, `unread resource changed (<source>): <resource>
+  <field>: <old> -> <new>`, for every field that changes in a resource no
+  event reads. Lists show only the entries that left (`-`) and arrived
+  (`+`). Live power and water readings are left out because they change
+  on every read during a cycle.
+
 ## [1.1.0] - 2026-10-14
 
 ### Added
