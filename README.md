@@ -117,7 +117,7 @@ On the Docker host:
    seeded within a few seconds:
 
    ```
-   INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started
+   INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started,maintenance
    INFO    main      washer: Washing machine @ 192.168.1.50:auto
    INFO    main      dryer: Tumble dryer @ 192.168.1.51:auto
    INFO    washer    discovered DTLS port 49154
@@ -131,10 +131,10 @@ On the Docker host:
    ```
 
    A health line per appliance follows every five minutes with connection,
-   poll and notification counters. A field that changes in a resource no
-   event reads is logged as an `unread resource changed` line, for
-   example `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`, so
-   appliance behaviour the bridge doesn't decode yet still shows up.
+   poll and notification counters. A field that changes in a resource the
+   bridge doesn't fully decode is logged as an `unread resource changed`
+   line, for example `/course/vs/0 options: -WashingTimes_36
+   +WashingTimes_37`, so new appliance behaviour still shows up.
 
 4. Check Pushover end to end:
 
@@ -195,7 +195,7 @@ client is already talking to it). At least one must be enabled.
 ### Events
 
 `EVENTS` is a comma-separated list. Default:
-`cycle_scheduled,cycle_started,cycle_finished,cycle_paused,cycle_cancelled,alarm,alarm_cleared`
+`cycle_scheduled,cycle_started,cycle_finished,cycle_paused,cycle_cancelled,alarm,alarm_cleared,maintenance`
 
 Every notification is titled with the appliance's name and consists of
 `Label: value` lines, labels in bold. Fields that don't apply are omitted.
@@ -232,6 +232,7 @@ Estimated Finish: 16:47
 | `phase_changed`   | Wash → Rinse → Spin (washer), Drying → Cooling (dryer)        | Status, Time Remaining, Estimated Finish, Percentage Complete |
 | `alarm`           | The appliance raises an error                                | Status: Error, Code, Meaning (4C water supply, 5C drain, DC door, …), Raised (local time); raw Details when the code is unknown |
 | `alarm_cleared`   | An error is cleared on the appliance (normal priority)       | Status: Cleared, Code, Meaning, Cleared (local time) |
+| `maintenance`     | The washer's count of washes since its last Drum Clean reaches the count at which it proposes one (40 on the WW80) | Status: Drum Clean Due, Washes Since Last Clean, Last Drum Clean (date), Action |
 | `power_on` / `power_off` | Panel power toggled                                   | Status |
 | `remote_control`  | Remote-control (SmartThings) toggle on the panel changed      | Remote Control: Enabled / Disabled |
 | `child_lock`      | Child lock changed                                           | Child Lock: On / Off |
@@ -246,8 +247,8 @@ Priorities resolve in this order: the event's own hint, then
 then the `QUIET_HOURS` cap (alarms are never capped). Alarm notifications
 are additionally rate-limited by `ALARM_REPEAT_S` so a flapping sensor
 cannot page you every second; suppressed alarms are still logged.
-`alarm_cleared` is an ordinary event: default priority, capped in quiet
-hours, and rate-limited separately from errors.
+`alarm_cleared` and `maintenance` are ordinary events: default priority,
+capped in quiet hours, and each rate-limited separately from errors.
 
 ### Course names
 
@@ -415,6 +416,16 @@ it alone.
   seconds and can land after fresher data. Changes that arrive via a sweep
   are evaluated 3 s later so the 1 s state poll can correct a stale
   snapshot first.
+- **Maintenance reminders.** The washer counts washes since its last Drum
+  Clean in `/course/vs/0` (`WashingTimes_36`, `DrumCleanProposal_40`) and
+  the bridge sends `maintenance` when the count reaches the proposal. The
+  dryer's "Clean the heat exchanger" reminder in the SmartThings app is
+  not in the dryer's local resource tree (a full read of a DV80 on
+  2026-12-08 had no heat-exchanger, filter or cycle-count field). It most
+  likely comes from SmartThings Home Care in the cloud, which the dryer
+  advertises (`supportedModes: HOMECARE_WIZARD_V2`), so the bridge can't
+  forward it. If a later firmware exposes it, an `unread resource changed`
+  line will show where.
 - **Unverified so far:** a natural dryer finish, and what `delayEndTime`
   reports once a delayed cycle actually begins. Neither affects the start
   or finish notifications, which key on the progress step.

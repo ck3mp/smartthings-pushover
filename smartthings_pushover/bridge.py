@@ -115,8 +115,15 @@ class ApplianceBridge:
 
         self.reach = Reachability(cfg.offline_after_s)
         self.alarm_throttle = AlarmThrottle(cfg.alarm_repeat_s)
-        # Separate budget so a flapping door's clears cannot crowd out errors.
+        # Separate budgets so a flapping door's clears cannot crowd out
+        # errors, and a reminder never spends either.
         self.cleared_throttle = AlarmThrottle(cfg.alarm_repeat_s)
+        self.maintenance_throttle = AlarmThrottle(cfg.alarm_repeat_s)
+        self._throttles: dict[str, AlarmThrottle] = {
+            "alarm": self.alarm_throttle,
+            "alarm_cleared": self.cleared_throttle,
+            "maintenance": self.maintenance_throttle,
+        }
 
         # Counters for the periodic health line.
         self.connect_count = 0
@@ -429,8 +436,8 @@ class ApplianceBridge:
         if ev.kind not in self.cfg.events:
             self.log.info("event %s (not forwarded): %s", ev.kind, flat)
             return
-        if ev.kind in ("alarm", "alarm_cleared"):
-            throttle = self.alarm_throttle if ev.kind == "alarm" else self.cleared_throttle
+        throttle = self._throttles.get(ev.kind)
+        if throttle is not None:
             ok, reason = throttle.allow(ev.dedupe_key or ev.message, time.time())
             if not ok:
                 self.log.info("event %s suppressed (%s): %s", ev.kind, reason, flat)

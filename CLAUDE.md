@@ -46,6 +46,11 @@ Captured so far:
 - `code=ErrorCode_DC, state=Created` → `alarm`, Code DC (WW80, 2026-09-10)
 - `code=ErrorCode, state=Deleted` → `alarm_cleared`, code from the
   previous alarm (DV80, 2026-10-05)
+- `/course/vs/0` options `WashingTimes_N`, `DrumCleanProposal_40`,
+  `DrumCleanLog_<ISO>|…` → `maintenance` (Drum Clean Due) when N reaches
+  the proposal (WW80, 2026-12-08). The DV80's SmartThings heat-exchanger
+  reminder is not in its local tree; changes the bridge doesn't decode
+  are logged as `unread resource changed`.
 
 ## Versioning and releases
 

@@ -317,3 +317,32 @@ def test_resource_changes_lines():
     ]
     assert appliance.resource_changes(after, before)[1] == "/new/vs/0 gone"
     assert appliance.resource_changes(before, before) == []
+
+
+# ---- drum-clean counter ----------------------------------------------------
+def test_course_options_split_at_first_underscore():
+    opts = appliance.course_options(with_options(IDLE_LINKS, WW80_COURSE_OPTIONS))
+    assert opts["WashingTimes"] == "36"
+    assert opts["DrumCleanProposal"] == "40"
+    assert opts["GeoFenceAlarm"] == ""
+    assert opts["DrumCleanLog"].endswith("|2026-09-24T18:33:21")
+    assert appliance.course_options(IDLE_LINKS) == {}
+    assert appliance.course_options({"/course/vs/0": {"x.com.samsung.da.options": "x"}}) == {}
+
+
+def test_flatten_drum_clean_counter_ww80():
+    """Captured from the WW80 on 2026-12-08."""
+    s = appliance.flatten(with_options(IDLE_LINKS, WW80_COURSE_OPTIONS))
+    assert s.washes_since_drum_clean == 36
+    assert s.drum_clean_due_at == 40
+    assert s.last_drum_clean == "2026-09-24T18:33:21"
+
+
+def test_flatten_drum_clean_counter_absent_on_dryer():
+    """The DV80 (2026-12-08) has `DrumCleanLog_Empty` and no WashingTimes."""
+    s = appliance.flatten(with_options(DRYER_LINKS, ["DeviceType_0165", "DrumCleanLog_Empty"]))
+    assert s.washes_since_drum_clean is None
+    assert s.drum_clean_due_at is None
+    assert s.last_drum_clean is None
+    garbage = appliance.flatten(with_options(IDLE_LINKS, ["WashingTimes_x", "DrumCleanLog_"]))
+    assert garbage.washes_since_drum_clean is None and garbage.last_drum_clean is None

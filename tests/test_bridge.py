@@ -368,6 +368,21 @@ def test_unread_resource_changes_are_logged_not_sent(caplog):
     assert messages(sender) == ["Status: Bridge Started"]
 
 
+def test_drum_clean_due_is_sent_once_at_normal_priority():
+    def links(washes):
+        options = [f"WashingTimes_{washes}", "DrumCleanProposal_40", "DrumCleanLog_Empty"]
+        return {**IDLE_LINKS, "/course/vs/0": {"x.com.samsung.da.options": options}}
+
+    bridge, sender, _ = make_bridge(links(39))
+    bridge.seed(FakeSession(links(39)))
+    bridge.seed(FakeSession(links(40)))
+    bridge.seed(FakeSession(links(39)))  # a stale read flips it back...
+    bridge.seed(FakeSession(links(40)))  # ...and forth: still one message
+    assert messages(sender) == ["Status: Drum Clean Due"]
+    assert sender.submitted[0]["title"] == "Washer: Drum Clean Due"
+    assert sender.submitted[0]["priority"] == 0
+
+
 # ---- persistence -----------------------------------------------------------
 def test_tracker_persists_and_restores(tmp_path):
     store = TrackerStore(tmp_path / "washer.json")

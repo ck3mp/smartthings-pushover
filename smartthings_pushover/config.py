@@ -34,6 +34,7 @@ EventKind = Literal[
     "phase_changed",
     "alarm",
     "alarm_cleared",
+    "maintenance",
     "power_on",
     "power_off",
     "remote_control",
@@ -51,6 +52,7 @@ DEFAULT_EVENTS: tuple[EventKind, ...] = (
     "cycle_cancelled",
     "alarm",
     "alarm_cleared",
+    "maintenance",
 )
 
 # Standard OCF secure port plus the dynamic band Samsung's RT-OCF picks

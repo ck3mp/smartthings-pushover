@@ -30,6 +30,7 @@ __all__ = [
     "STATE_PATH",
     "ApplianceState",
     "course_code",
+    "course_options",
     "flatten",
     "is_active",
     "observe_paths",
@@ -122,6 +123,13 @@ def _to_bool(v: Any) -> bool | None:
     return None
 
 
+def _to_int(v: Any) -> int | None:
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def parse_hms(s: Any) -> int | None:
     """'02:36:00' -> 9360 seconds. None on anything unparseable."""
     if not isinstance(s, str):
@@ -184,6 +192,39 @@ def supported_course_codes(links: Mapping[str, Mapping[str, Any]]) -> list[str]:
     return codes
 
 
+def course_options(links: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """`/course/vs/0` options as name -> value, split at the first
+    underscore: `WashingTimes_36` -> {'WashingTimes': '36'}. An entry
+    without a value (`GeoFenceAlarm`) maps to ''."""
+    rep = links.get(COURSE_OPTIONS_HREF) or {}
+    raw = rep.get(_DA + "options")
+    if not isinstance(raw, list | tuple):
+        return {}
+    out: dict[str, str] = {}
+    for item in raw:
+        if isinstance(item, str):
+            name, _, value = item.partition("_")
+            out.setdefault(name, value)
+    return out
+
+
+# The washer's drum-clean counter, captured from /course/vs/0 on the WW80
+# on 2026-12-08:
+#   options: [..., "WashingTimes_36", "DrumCleanProposal_40", ...,
+#             "DrumCleanLog_2025-12-03T14:54:35|2026-03-12T12:17:18|"
+#             "2026-06-10T17:10:12|2026-09-05T18:21:15|2026-09-24T18:33:21", ...]
+# WashingTimes counts washes since the last Drum Clean (the bridge logged
+# 30 finished washes from 2026-10-14 to the read, after the 2026-09-24
+# clean); DrumCleanProposal is the count at which one is due. The DV80
+# reports `DrumCleanLog_Empty` and no WashingTimes.
+_STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+
+
+def _newest_stamp(log: str | None) -> str | None:
+    stamps = _STAMP_RE.findall(log or "")
+    return max(stamps) if stamps else None
+
+
 @dataclass(frozen=True)
 class ApplianceState:
     """Flattened, comparable snapshot of what we care about. Washer-only
@@ -208,6 +249,10 @@ class ApplianceState:
     alarms: tuple[tuple[str, str], ...] = ()  # sorted (key, value) pairs
     job_begin_status: str | None = None
     energy_wh: int | None = None
+    # Washer only, from the /course/vs/0 options (see course_options).
+    washes_since_drum_clean: int | None = None
+    drum_clean_due_at: int | None = None  # wash count at which a clean is due
+    last_drum_clean: str | None = None  # ISO stamp; assumed UTC like alarm times
 
     @property
     def running(self) -> bool:
@@ -294,9 +339,11 @@ _ABSENT = object()
 
 
 def unread_resources(links: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """The part of the tree no event is built from: every vendor `/vs/0`
-    resource outside `_READ_OR_NOISY` (the OCF-standard `/<x>/0` paths
-    only mirror vendor ones). The bridge logs changes here so appliance
+    """The part of the tree the bridge doesn't decode in full: every
+    vendor `/vs/0` resource outside `_READ_OR_NOISY` (the OCF-standard
+    `/<x>/0` paths only mirror vendor ones). `/course/vs/0` stays in:
+    only three of its ~40 options are read (the drum-clean counter).
+    The bridge logs changes here so appliance
     behaviour nothing decodes yet, such as a maintenance flag, still
     shows up in the log. Added after a SmartThings heat-exchanger
     reminder for the DV80 (2026-12-03) left nothing in the bridge log."""
@@ -376,6 +423,7 @@ def flatten(links: Mapping[str, Mapping[str, Any]]) -> ApplianceState:
             break
 
     kids = g("/kidslock/vs/0", "x.com.samsung.da.kidsLock")
+    opts = course_options(links)
 
     return ApplianceState(
         power=_s(g("/power/vs/0", "x.com.samsung.da.power")),
@@ -397,6 +445,9 @@ def flatten(links: Mapping[str, Mapping[str, Any]]) -> ApplianceState:
         alarms=_flatten_alarms(links.get(ALARMS_HREF)),
         job_begin_status=_s(g("/wm/jobbeginingstatus/vs/0", "x.com.samsung.da.currentStatus")),
         energy_wh=wh,
+        washes_since_drum_clean=_to_int(opts.get("WashingTimes")),
+        drum_clean_due_at=_to_int(opts.get("DrumCleanProposal")),
+        last_drum_clean=_newest_stamp(opts.get("DrumCleanLog")),
     )
 
 

@@ -61,10 +61,12 @@ services:
 
       # ---- Events -------------------------------------------------------
       # Comma-separated, or "all". Blank = cycle_scheduled,cycle_started,
-      # cycle_finished,cycle_paused,cycle_cancelled,alarm. Available:
+      # cycle_finished,cycle_paused,cycle_cancelled,alarm,alarm_cleared,
+      # maintenance. Available:
       # cycle_scheduled, cycle_started, cycle_finished, cycle_paused,
-      # cycle_resumed, cycle_cancelled, phase_changed, alarm, power_on,
-      # power_off, remote_control, child_lock, offline, online, startup
+      # cycle_resumed, cycle_cancelled, phase_changed, alarm, alarm_cleared,
+      # maintenance, power_on, power_off, remote_control, child_lock,
+      # offline, online, startup
       EVENTS: ""
       STARTUP_NOTIFY: "false"         # "true" adds the startup event
       EVENT_PRIORITIES: ""            # e.g. cycle_finished=1,phase_changed=-1

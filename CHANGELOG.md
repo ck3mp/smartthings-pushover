@@ -8,9 +8,15 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `maintenance` event (on by default): `Drum Clean Due` when the washer's
+  count of washes since its last Drum Clean reaches the count at which it
+  proposes one (40 on the WW80), with `Washes Since Last Clean`, the
+  `Last Drum Clean` date and an `Action`. Read from the `WashingTimes`,
+  `DrumCleanProposal` and `DrumCleanLog` options of `/course/vs/0`.
+  Normal priority, rate-limited separately from errors.
 - An INFO log line, `unread resource changed (<source>): <resource>
-  <field>: <old> -> <new>`, for every field that changes in a resource no
-  event reads. Lists show only the entries that left (`-`) and arrived
+  <field>: <old> -> <new>`, for every field that changes in a resource the
+  bridge doesn't fully decode. Lists show only the entries that left (`-`) and arrived
   (`+`). Live power and water readings are left out because they change
   on every read during a cycle.
 
