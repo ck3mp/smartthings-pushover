@@ -92,3 +92,24 @@ def test_library_logger_never_louder_than_root():
     logging.getLogger().setLevel(logging.DEBUG)
     logging.getLogger("smartthings_local").setLevel(max(logging.INFO, logging.DEBUG))
     assert logging.getLogger("smartthings_local").getEffectiveLevel() == logging.INFO
+
+
+def test_file_log_unwritable_dir_is_reported_not_fatal(tmp_path, caplog):
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    cfg = SimpleNamespace(log_dir=str(blocker / "logs"), log_retention_days=28)
+    with caplog.at_level(logging.WARNING, logger="t"):
+        assert cli._add_file_log(cfg, logging.getLogger("t")) is None
+    assert "file logging off" in caplog.text
+
+
+def test_file_log_gets_every_logger(tmp_path):
+    cfg = SimpleNamespace(log_dir=str(tmp_path / "logs"), log_retention_days=28)
+    handler = cli._add_file_log(cfg, logging.getLogger("t"))
+    try:
+        logging.getLogger("washer").error("hello file")
+    finally:
+        logging.getLogger().removeHandler(handler)
+        handler.close()
+    (path,) = (tmp_path / "logs").glob("smartthings-pushover-*.log")
+    assert "ERROR   washer    hello file" in path.read_text()

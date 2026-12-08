@@ -317,6 +317,45 @@ def test_alarm_real_cleared_shape():
     assert detect(st(alarms=cleared), st(), t, NAME) == []
 
 
+# ---- maintenance -------------------------------------------------------------
+def drum(n, due=40, last="2026-09-24T18:33:21"):
+    """The washer's drum-clean counter as flattened from /course/vs/0,
+    captured on the WW80 on 2026-12-08: WashingTimes_36,
+    DrumCleanProposal_40, DrumCleanLog_...|2026-09-24T18:33:21."""
+    return st(washes_since_drum_clean=n, drum_clean_due_at=due, last_drum_clean=last)
+
+
+def test_drum_clean_due_when_count_reaches_proposal():
+    t = CycleTracker()
+    evs = detect(drum(39), drum(40), t, NAME, tz=timezone(timedelta(hours=6)))
+    assert kinds(evs) == ["maintenance"]
+    assert evs[0].title == "Washer: Drum Clean Due"
+    assert evs[0].fields == (
+        ("Status", "Drum Clean Due"),
+        ("Washes Since Last Clean", "40"),
+        ("Last Drum Clean", "25 Sep 2026"),  # 18:33 UTC is past midnight at UTC+6
+        ("Action", "Run the Drum Clean programme with the drum empty and no detergent"),
+    )
+    assert evs[0].dedupe_key == "drum_clean"
+    # Crossed while disconnected: still reported.
+    assert kinds(detect(drum(38), drum(41), t, NAME)) == ["maintenance"]
+    # No log yet: the field is left out.
+    evs = detect(drum(39, last=None), drum(40, last=None), t, NAME)
+    assert "Last Drum Clean" not in f(evs[0])
+
+
+def test_drum_clean_only_on_the_crossing():
+    t = CycleTracker()
+    assert detect(drum(36), drum(37), t, NAME) == []  # counting up
+    assert detect(drum(40), drum(41), t, NAME) == []  # already reported
+    assert detect(drum(40), drum(0, last="2026-12-09T10:00:00"), t, NAME) == []  # cleaned
+    assert detect(drum(None), drum(40), t, NAME) == []  # counter only just read
+    assert detect(drum(39, due=None), drum(40, due=None), t, NAME) == []
+    assert detect(drum(39, due=0), drum(40, due=0), t, NAME) == []
+    dryer = drum(None, due=None, last=None)  # the DV80 has no counter
+    assert detect(dryer, dryer, t, NAME) == []
+
+
 # ---- toggles -----------------------------------------------------------------
 def test_power_and_toggles():
     t = CycleTracker()

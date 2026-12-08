@@ -46,6 +46,30 @@ Captured so far:
 - `code=ErrorCode_DC, state=Created` → `alarm`, Code DC (WW80, 2026-09-10)
 - `code=ErrorCode, state=Deleted` → `alarm_cleared`, code from the
   previous alarm (DV80, 2026-10-05)
+- `/course/vs/0` options `WashingTimes_N`, `DrumCleanProposal_40`,
+  `DrumCleanLog_<ISO>|…` → `maintenance` (Drum Clean Due) when N reaches
+  the proposal (WW80, 2026-12-08). The DV80's SmartThings heat-exchanger
+  reminder is not in its local tree.
+
+## Debugging a missed notification
+
+The user will bring the log and the time a notification appeared in the
+SmartThings app. The log is either the daily files from the NAS's
+`data/logs/smartthings-pushover-YYYY-MM-DD.log` (28 days kept, local
+`TZ`) or a container-log export (often HTML), which only covers the
+container since it was last recreated. Every field
+the appliance reports locally is logged when it changes, as
+`resource changed (<source>): <href> <field>: <old> -> <new>` (except
+the countdown fields and power/water readings). Fields are read at
+different cadences: operational state every 1-2 s, warm resources every
+15 s, everything else (e.g. `/course/vs/0`) only at the 5-minute sweep,
+so look up to 5 minutes after the app's time. Check the window also has
+`sweep complete` lines, no `timeout` / `session error` warnings, and a
+`health:` line with `connected=True`. If all that holds and no
+`resource changed` line appears, the appliance didn't report it locally
+(SmartThings cloud, as with the DV80 heat-exchanger reminder). To see
+fields that never changed, raw-dump `/device/0` with the NAS container
+stopped (one DTLS client only).
 
 ## Versioning and releases
 

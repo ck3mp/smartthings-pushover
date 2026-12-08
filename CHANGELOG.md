@@ -6,6 +6,27 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+
+- `maintenance` event (on by default): `Drum Clean Due` when the washer's
+  count of washes since its last Drum Clean reaches the count at which it
+  proposes one (40 on the WW80), with `Washes Since Last Clean`, the
+  `Last Drum Clean` date and an `Action`. Read from the `WashingTimes`,
+  `DrumCleanProposal` and `DrumCleanLog` options of `/course/vs/0`.
+  Normal priority, rate-limited separately from errors.
+- The log is also written to one file per day,
+  `smartthings-pushover-YYYY-MM-DD.log`, in `LOG_DIR` (default
+  `STATE_DIR/logs`, so `/data/logs` in the image), and survives the
+  container being recreated. Files older than `LOG_RETENTION_DAYS`
+  (default 28) are deleted at start-up and at midnight.
+- Every field change the appliance reports is logged at INFO as
+  `resource changed (<source>): <resource> <field>: <old> -> <new>`.
+  Lists show only the entries that left (`-`) and arrived (`+`). The
+  per-minute countdown fields (`remainingTime`, `progressPercentage`,
+  `delayEndTime`) and the power and water readings are left out.
+
 ## [1.1.0] - 2026-10-14
 
 ### Added
@@ -79,7 +100,8 @@ First public release.
 - Verified live against a WW80CGC04DAEEU washer and a DV80CGC0B0AEEU
   dryer, including a real door-open alarm and Delay End.
 
-[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/ck3mp/smartthings-pushover/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/ck3mp/smartthings-pushover/releases/tag/v1.0.0

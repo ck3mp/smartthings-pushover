@@ -104,6 +104,7 @@ class ApplianceBridge:
 
         self._state_lock = threading.Lock()
         self._last_state: appliance.ApplianceState | None = None
+        self._last_watched: dict[str, dict[str, Any]] | None = None
         self._seeded_once = False
 
         self.session: Any | None = None
@@ -114,8 +115,15 @@ class ApplianceBridge:
 
         self.reach = Reachability(cfg.offline_after_s)
         self.alarm_throttle = AlarmThrottle(cfg.alarm_repeat_s)
-        # Separate budget so a flapping door's clears cannot crowd out errors.
+        # Separate budgets so a flapping door's clears cannot crowd out
+        # errors, and a reminder never spends either.
         self.cleared_throttle = AlarmThrottle(cfg.alarm_repeat_s)
+        self.maintenance_throttle = AlarmThrottle(cfg.alarm_repeat_s)
+        self._throttles: dict[str, AlarmThrottle] = {
+            "alarm": self.alarm_throttle,
+            "alarm_cleared": self.cleared_throttle,
+            "maintenance": self.maintenance_throttle,
+        }
 
         # Counters for the periodic health line.
         self.connect_count = 0
@@ -376,7 +384,9 @@ class ApplianceBridge:
 
     def _evaluate(self, source: str, *, outage_s: float | None = None) -> None:
         with self._state_lock:
-            cur = self.current_state()
+            links = self.cache.snapshot()
+            self._log_resource_changes(links, source)
+            cur = appliance.flatten(links)
             prev = self._last_state
             if prev == cur:
                 return
@@ -402,6 +412,19 @@ class ApplianceBridge:
             self.event_count += 1
             self._dispatch(ev)
 
+    def _log_resource_changes(self, links: dict[str, dict[str, Any]], source: str) -> None:
+        """Log every field that changed anywhere in the tree, except the
+        per-minute counters (see `appliance.watched_resources`). A field
+        shows up at the cadence it is read: operational state every 1-2 s,
+        warm resources every 15 s, everything else at the 5-minute sweep.
+        The first snapshot is only a baseline."""
+        cur = appliance.watched_resources(links)
+        prev, self._last_watched = self._last_watched, cur
+        if prev is None:
+            return
+        for line in appliance.resource_changes(prev, cur):
+            self.log.info("resource changed (%s): %s", source, line)
+
     def _persist_tracker(self) -> None:
         if self._store is None:
             return
@@ -414,8 +437,8 @@ class ApplianceBridge:
         if ev.kind not in self.cfg.events:
             self.log.info("event %s (not forwarded): %s", ev.kind, flat)
             return
-        if ev.kind in ("alarm", "alarm_cleared"):
-            throttle = self.alarm_throttle if ev.kind == "alarm" else self.cleared_throttle
+        throttle = self._throttles.get(ev.kind)
+        if throttle is not None:
             ok, reason = throttle.allow(ev.dedupe_key or ev.message, time.time())
             if not ok:
                 self.log.info("event %s suppressed (%s): %s", ev.kind, reason, flat)

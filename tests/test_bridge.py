@@ -350,6 +350,46 @@ def test_unconfigured_events_are_logged_not_sent(caplog):
     assert any("not forwarded" in r.message for r in caplog.records)
 
 
+def test_resource_changes_are_logged_not_sent(caplog):
+    before = {**IDLE_LINKS, "/course/vs/0": {"x.com.samsung.da.options": ["HeatX_Off"]}}
+    after = {**before, "/course/vs/0": {"x.com.samsung.da.options": ["HeatX_On"]}}
+    cfg = make_cfg(events=frozenset(ALL_EVENTS))  # even with everything enabled
+    bridge, sender, _ = make_bridge(dict(before), cfg)
+
+    def changed():
+        return [r.message for r in caplog.records if r.message.startswith("resource changed")]
+
+    with caplog.at_level(logging.INFO, logger="test"):
+        bridge.seed(FakeSession(before))
+        assert changed() == []  # the first read is only a baseline
+        bridge.seed(FakeSession(after))  # e.g. a reconnect
+        # Read by the bridge but no event: still logged.
+        deliver(bridge, "/wm/jobbeginingstatus/vs/0", {"x.com.samsung.da.currentStatus": "Ready"})
+        # A countdown tick: not logged.
+        tick = with_state(IDLE_LINKS, "Ready", remaining="02:35:00")
+        deliver(bridge, "/operational/state/vs/0", tick["/operational/state/vs/0"])
+    assert changed() == [
+        "resource changed (seed): /course/vs/0 options: -HeatX_Off +HeatX_On",
+        "resource changed (observe): /wm/jobbeginingstatus/vs/0 currentStatus: 'None' -> 'Ready'",
+    ]
+    assert messages(sender) == ["Status: Bridge Started"]
+
+
+def test_drum_clean_due_is_sent_once_at_normal_priority():
+    def links(washes):
+        options = [f"WashingTimes_{washes}", "DrumCleanProposal_40", "DrumCleanLog_Empty"]
+        return {**IDLE_LINKS, "/course/vs/0": {"x.com.samsung.da.options": options}}
+
+    bridge, sender, _ = make_bridge(links(39))
+    bridge.seed(FakeSession(links(39)))
+    bridge.seed(FakeSession(links(40)))
+    bridge.seed(FakeSession(links(39)))  # a stale read flips it back...
+    bridge.seed(FakeSession(links(40)))  # ...and forth: still one message
+    assert messages(sender) == ["Status: Drum Clean Due"]
+    assert sender.submitted[0]["title"] == "Washer: Drum Clean Due"
+    assert sender.submitted[0]["priority"] == 0
+
+
 # ---- persistence -----------------------------------------------------------
 def test_tracker_persists_and_restores(tmp_path):
     store = TrackerStore(tmp_path / "washer.json")

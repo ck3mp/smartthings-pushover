@@ -34,6 +34,7 @@ EventKind = Literal[
     "phase_changed",
     "alarm",
     "alarm_cleared",
+    "maintenance",
     "power_on",
     "power_off",
     "remote_control",
@@ -51,6 +52,7 @@ DEFAULT_EVENTS: tuple[EventKind, ...] = (
     "cycle_cancelled",
     "alarm",
     "alarm_cleared",
+    "maintenance",
 )
 
 # Standard OCF secure port plus the dynamic band Samsung's RT-OCF picks
@@ -357,6 +359,8 @@ class Config:
     log_level: str = "INFO"
 
     state_dir: str | None = None  # persisted cycle trackers; None disables
+    log_dir: str | None = None  # daily log files; None disables
+    log_retention_days: int = 28
     heartbeat_path: str | None = None  # touched while healthy; None disables
 
     def appliance(self, kind: str) -> ApplianceConfig | None:
@@ -406,6 +410,12 @@ class Config:
         if log_level not in LOG_LEVELS:
             raise ConfigError(f"LOG_LEVEL must be one of {', '.join(LOG_LEVELS)}")
 
+        state_dir = _env("STATE_DIR")
+        log_dir = _env("LOG_DIR") or (os.path.join(state_dir, "logs") if state_dir else None)
+        log_retention_days = _env_int("LOG_RETENTION_DAYS", 28)
+        if log_retention_days < 1:
+            raise ConfigError(f"LOG_RETENTION_DAYS must be at least 1, got {log_retention_days}")
+
         return cls(
             appliances=appliances,
             cert_path=_env("CERT_PATH", "/config/client_fullchain.pem") or "",
@@ -428,6 +438,8 @@ class Config:
             hot_poll_s=_env_float("HOT_POLL_S", 2.0, minimum=0.5),
             hot_poll_active_s=_env_float("HOT_POLL_ACTIVE_S", 1.0, minimum=0.5),
             log_level=log_level,
-            state_dir=_env("STATE_DIR"),
+            state_dir=state_dir,
+            log_dir=log_dir,
+            log_retention_days=log_retention_days,
             heartbeat_path=_env("HEARTBEAT_PATH"),
         )

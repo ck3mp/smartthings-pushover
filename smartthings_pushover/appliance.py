@@ -30,18 +30,23 @@ __all__ = [
     "STATE_PATH",
     "ApplianceState",
     "course_code",
+    "course_options",
     "flatten",
     "is_active",
     "observe_paths",
     "parse_hms",
     "poll_tiers",
+    "resource_changes",
     "supported_course_codes",
     "warm_paths",
+    "watched_resources",
 ]
 
 STATE_PATH = ("operational", "state", "vs", "0")
 SEED_PATH = ("device", "0")
 ALARMS_HREF = "/alarms/vs/0"
+COURSE_OPTIONS_HREF = "/course/vs/0"
+_DA = "x.com.samsung.da."
 
 _COMMON_WARM: tuple[tuple[str, ...], ...] = (
     ("power", "vs", "0"),
@@ -118,6 +123,13 @@ def _to_bool(v: Any) -> bool | None:
     return None
 
 
+def _to_int(v: Any) -> int | None:
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def parse_hms(s: Any) -> int | None:
     """'02:36:00' -> 9360 seconds. None on anything unparseable."""
     if not isinstance(s, str):
@@ -158,7 +170,7 @@ def supported_course_codes(links: Mapping[str, Mapping[str, Any]]) -> list[str]:
     codes are meaningful to us; the fields are ignored. Returns [] if the
     blob is missing or not in that shape.
     """
-    rep = links.get("/course/vs/0") or {}
+    rep = links.get(COURSE_OPTIONS_HREF) or {}
     raw = rep.get("x.com.samsung.da.supportedOptions")
     if isinstance(raw, list | tuple):
         raw = "".join(str(x) for x in raw)
@@ -178,6 +190,39 @@ def supported_course_codes(links: Mapping[str, Mapping[str, Any]]) -> list[str]:
         if code not in codes:
             codes.append(code)
     return codes
+
+
+def course_options(links: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """`/course/vs/0` options as name -> value, split at the first
+    underscore: `WashingTimes_36` -> {'WashingTimes': '36'}. An entry
+    without a value (`GeoFenceAlarm`) maps to ''."""
+    rep = links.get(COURSE_OPTIONS_HREF) or {}
+    raw = rep.get(_DA + "options")
+    if not isinstance(raw, list | tuple):
+        return {}
+    out: dict[str, str] = {}
+    for item in raw:
+        if isinstance(item, str):
+            name, _, value = item.partition("_")
+            out.setdefault(name, value)
+    return out
+
+
+# The washer's drum-clean counter, captured from /course/vs/0 on the WW80
+# on 2026-12-08:
+#   options: [..., "WashingTimes_36", "DrumCleanProposal_40", ...,
+#             "DrumCleanLog_2025-12-03T14:54:35|2026-03-12T12:17:18|"
+#             "2026-06-10T17:10:12|2026-09-05T18:21:15|2026-09-24T18:33:21", ...]
+# WashingTimes counts washes since the last Drum Clean (the bridge logged
+# 30 finished washes from 2026-10-14 to the read, after the 2026-09-24
+# clean); DrumCleanProposal is the count at which one is due. The DV80
+# reports `DrumCleanLog_Empty` and no WashingTimes.
+_STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+
+
+def _newest_stamp(log: str | None) -> str | None:
+    stamps = _STAMP_RE.findall(log or "")
+    return max(stamps) if stamps else None
 
 
 @dataclass(frozen=True)
@@ -204,6 +249,10 @@ class ApplianceState:
     alarms: tuple[tuple[str, str], ...] = ()  # sorted (key, value) pairs
     job_begin_status: str | None = None
     energy_wh: int | None = None
+    # Washer only, from the /course/vs/0 options (see course_options).
+    washes_since_drum_clean: int | None = None
+    drum_clean_due_at: int | None = None  # wash count at which a clean is due
+    last_drum_clean: str | None = None  # ISO stamp; assumed UTC like alarm times
 
     @property
     def running(self) -> bool:
@@ -269,6 +318,77 @@ def _compact(v: Any) -> str:
     return str(v)
 
 
+# Left out of the change log: they change every minute or so during a
+# cycle and add nothing the state, phase and health lines don't already
+# say (live power and water readings, the countdown fields).
+_COUNTER_RESOURCES = frozenset({"/energy/consumption/vs/0", "/water/consumption/vs/0"})
+_COUNTER_FIELDS: dict[str, frozenset[str]] = {
+    "/" + "/".join(STATE_PATH): frozenset(
+        {_DA + "remainingTime", _DA + "progressPercentage", _DA + "delayEndTime"}
+    ),
+}
+_ABSENT = object()
+
+
+def watched_resources(links: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """What the bridge logs changes of: every field of every vendor
+    `/vs/0` resource (the OCF-standard `/<x>/0` paths only mirror them),
+    minus the counters above. Added after a SmartThings heat-exchanger
+    reminder for the DV80 (2026-12-03) left nothing in the bridge log.
+    With every local change logged, the log shows either what the
+    appliance reported or that it reported nothing."""
+    out: dict[str, dict[str, Any]] = {}
+    for href, rep in links.items():
+        if not href.endswith("/vs/0") or href in _COUNTER_RESOURCES:
+            continue
+        if not isinstance(rep, Mapping):
+            continue
+        skip = _COUNTER_FIELDS.get(href, frozenset())
+        out[href] = {k: v for k, v in rep.items() if k not in skip}
+    return out
+
+
+def _show(v: Any) -> str:
+    if v is _ABSENT:
+        return "<absent>"
+    if isinstance(v, list | tuple):
+        return "[" + _compact(v) + "]"
+    if isinstance(v, Mapping):
+        return _compact(v)
+    return repr(v)
+
+
+def resource_changes(
+    prev: Mapping[str, Mapping[str, Any]], cur: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """One line per changed field between two `watched_resources()` views,
+    e.g. `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`. Lists
+    show only the entries that left (-) and arrived (+)."""
+    out: list[str] = []
+    for href in sorted(prev.keys() | cur.keys()):
+        p, c = prev.get(href), cur.get(href)
+        if p == c:
+            continue
+        if p is None:
+            out.append(f"{href} appeared: {_show(c)}")
+            continue
+        if c is None:
+            out.append(f"{href} gone")
+            continue
+        for key in sorted(p.keys() | c.keys()):
+            pv, cv = p.get(key, _ABSENT), c.get(key, _ABSENT)
+            if pv == cv:
+                continue
+            label = f"{href} {key.replace(_DA, '')}"
+            if isinstance(pv, list) and isinstance(cv, list):
+                parts = [f"-{_compact(x)}" for x in pv if x not in cv]
+                parts += [f"+{_compact(x)}" for x in cv if x not in pv]
+                out.append(f"{label}: {' '.join(parts) or 'reordered'}")
+            else:
+                out.append(f"{label}: {_show(pv)} -> {_show(cv)}")
+    return out
+
+
 def flatten(links: Mapping[str, Mapping[str, Any]]) -> ApplianceState:
     """links: href -> rep dict (the StateCache snapshot). Works for every
     kind: the washer- and dryer-specific keys never collide, so whatever
@@ -297,6 +417,7 @@ def flatten(links: Mapping[str, Mapping[str, Any]]) -> ApplianceState:
             break
 
     kids = g("/kidslock/vs/0", "x.com.samsung.da.kidsLock")
+    opts = course_options(links)
 
     return ApplianceState(
         power=_s(g("/power/vs/0", "x.com.samsung.da.power")),
@@ -318,6 +439,9 @@ def flatten(links: Mapping[str, Mapping[str, Any]]) -> ApplianceState:
         alarms=_flatten_alarms(links.get(ALARMS_HREF)),
         job_begin_status=_s(g("/wm/jobbeginingstatus/vs/0", "x.com.samsung.da.currentStatus")),
         energy_wh=wh,
+        washes_since_drum_clean=_to_int(opts.get("WashingTimes")),
+        drum_clean_due_at=_to_int(opts.get("DrumCleanProposal")),
+        last_drum_clean=_newest_stamp(opts.get("DrumCleanLog")),
     )
 
 

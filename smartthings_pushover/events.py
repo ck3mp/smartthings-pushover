@@ -15,7 +15,7 @@ import html as _html
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, tzinfo
+from datetime import UTC, datetime, tzinfo
 from typing import Any
 
 from . import alarms
@@ -280,6 +280,17 @@ def detect(
             )
         # Back to `{}`: silent. The Deleted item above already said so.
 
+    # ---- maintenance ----------------------------------------------------
+    if _drum_clean_now_due(was, is_):
+        events.append(
+            Event(
+                "maintenance",
+                f"{name}: Drum Clean Due",
+                _drum_clean(is_, tz),
+                dedupe_key="drum_clean",
+            )
+        )
+
     # ---- misc toggles ---------------------------------------------------
     if (
         was.remote_control is not None
@@ -299,9 +310,41 @@ def detect(
     return events
 
 
+def _drum_clean_now_due(was: ApplianceState, is_: ApplianceState) -> bool:
+    """The washer's count of washes since its last Drum Clean has just
+    reached the count at which it proposes one. True once, on the
+    crossing; the count resets after a Drum Clean."""
+    due = is_.drum_clean_due_at
+    before, after = was.washes_since_drum_clean, is_.washes_since_drum_clean
+    if due is None or due <= 0 or before is None or after is None:
+        return False
+    return before < due <= after
+
+
 # ---------------------------------------------------------------------------
 # field builders
 # ---------------------------------------------------------------------------
+def _local_date(stamp: str | None, tz: tzinfo | None) -> str | None:
+    """'2026-09-24T18:33:21' (appliance clock, UTC) -> '24 Sep 2026' in `tz`."""
+    if not stamp:
+        return None
+    try:
+        when = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    local = when.astimezone(tz)
+    return f"{local.day} {local:%b %Y}"
+
+
+def _drum_clean(s: ApplianceState, tz: tzinfo | None) -> tuple[Field, ...]:
+    return make_fields(
+        ("Status", "Drum Clean Due"),
+        ("Washes Since Last Clean", str(s.washes_since_drum_clean)),
+        ("Last Drum Clean", _local_date(s.last_drum_clean, tz)),
+        ("Action", "Run the Drum Clean programme with the drum empty and no detergent"),
+    )
+
+
 def _phase_label(s: ApplianceState, t: CycleTracker) -> str | None:
     if s.progress in (None, "None"):
         return None

@@ -117,7 +117,8 @@ On the Docker host:
    seeded within a few seconds:
 
    ```
-   INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started
+   INFO    main      logging to /data/logs, one file per day, keeping 28 days
+   INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started,maintenance
    INFO    main      washer: Washing machine @ 192.168.1.50:auto
    INFO    main      dryer: Tumble dryer @ 192.168.1.51:auto
    INFO    washer    discovered DTLS port 49154
@@ -131,7 +132,18 @@ On the Docker host:
    ```
 
    A health line per appliance follows every five minutes with connection,
-   poll and notification counters.
+   poll and notification counters. Every field the appliance reports is
+   logged when it changes, as a `resource changed` line such as
+   `/course/vs/0 options: -WashingTimes_36 +WashingTimes_37`; only the
+   per-minute countdown and the power and water readings are left out.
+   When something shows up in the SmartThings app but not in Pushover, the
+   log shows what the appliance reported around that time, or that it
+   reported nothing.
+
+   The same log is written to `./data/logs`, one file per day
+   (`smartthings-pushover-2026-12-08.log`) in the container's `TZ`. Files
+   older than `LOG_RETENTION_DAYS` (28) are deleted at start-up and at
+   midnight; nothing else in that folder is touched.
 
 4. Check Pushover end to end:
 
@@ -139,7 +151,9 @@ On the Docker host:
    docker compose run --rm smartthings-pushover smartthings-pushover --test-notify
    ```
 
-Upgrade later with `docker compose pull && docker compose up -d`.
+Upgrade later with `docker compose pull && docker compose up -d`. That
+recreates the container, which discards `docker compose logs`; the daily
+files in `./data/logs` are kept.
 
 ### Using Docker secrets for the Pushover keys
 
@@ -184,6 +198,8 @@ client is already talking to it). At least one must be enabled.
 | `LOG_LEVEL`      | INFO    | DEBUG, INFO, WARNING or ERROR                               |
 | `CERT_PATH` / `KEY_PATH` | /config/client_fullchain.pem, /config/client.key | Cert location inside the container |
 | `STATE_DIR`      | /data (image) | Where cycle trackers persist; blank disables            |
+| `LOG_DIR`        | `STATE_DIR`/logs | Daily log files, `smartthings-pushover-YYYY-MM-DD.log`; none without `STATE_DIR` |
+| `LOG_RETENTION_DAYS` | 28   | Daily log files kept, today included (minimum 1)            |
 | `HEARTBEAT_PATH` | /tmp/smartthings-pushover.heartbeat | File the health check inspects |
 | `HEALTH_INTERVAL_S` | 300  | Health log cadence (minimum 30)                             |
 | `HOT_POLL_S` / `HOT_POLL_ACTIVE_S` | 2 / 1 | State poll interval idle / during a cycle (minimum 0.5) |
@@ -192,7 +208,7 @@ client is already talking to it). At least one must be enabled.
 ### Events
 
 `EVENTS` is a comma-separated list. Default:
-`cycle_scheduled,cycle_started,cycle_finished,cycle_paused,cycle_cancelled,alarm,alarm_cleared`
+`cycle_scheduled,cycle_started,cycle_finished,cycle_paused,cycle_cancelled,alarm,alarm_cleared,maintenance`
 
 Every notification is titled with the appliance's name and consists of
 `Label: value` lines, labels in bold. Fields that don't apply are omitted.
@@ -229,6 +245,7 @@ Estimated Finish: 16:47
 | `phase_changed`   | Wash → Rinse → Spin (washer), Drying → Cooling (dryer)        | Status, Time Remaining, Estimated Finish, Percentage Complete |
 | `alarm`           | The appliance raises an error                                | Status: Error, Code, Meaning (4C water supply, 5C drain, DC door, …), Raised (local time); raw Details when the code is unknown |
 | `alarm_cleared`   | An error is cleared on the appliance (normal priority)       | Status: Cleared, Code, Meaning, Cleared (local time) |
+| `maintenance`     | The washer's count of washes since its last Drum Clean reaches the count at which it proposes one (40 on the WW80) | Status: Drum Clean Due, Washes Since Last Clean, Last Drum Clean (date), Action |
 | `power_on` / `power_off` | Panel power toggled                                   | Status |
 | `remote_control`  | Remote-control (SmartThings) toggle on the panel changed      | Remote Control: Enabled / Disabled |
 | `child_lock`      | Child lock changed                                           | Child Lock: On / Off |
@@ -243,8 +260,8 @@ Priorities resolve in this order: the event's own hint, then
 then the `QUIET_HOURS` cap (alarms are never capped). Alarm notifications
 are additionally rate-limited by `ALARM_REPEAT_S` so a flapping sensor
 cannot page you every second; suppressed alarms are still logged.
-`alarm_cleared` is an ordinary event: default priority, capped in quiet
-hours, and rate-limited separately from errors.
+`alarm_cleared` and `maintenance` are ordinary events: default priority,
+capped in quiet hours, and each rate-limited separately from errors.
 
 ### Course names
 
@@ -412,6 +429,16 @@ it alone.
   seconds and can land after fresher data. Changes that arrive via a sweep
   are evaluated 3 s later so the 1 s state poll can correct a stale
   snapshot first.
+- **Maintenance reminders.** The washer counts washes since its last Drum
+  Clean in `/course/vs/0` (`WashingTimes_36`, `DrumCleanProposal_40`) and
+  the bridge sends `maintenance` when the count reaches the proposal. The
+  dryer's "Clean the heat exchanger" reminder in the SmartThings app is
+  not in the dryer's local resource tree (a full read of a DV80 on
+  2026-12-08 had no heat-exchanger, filter or cycle-count field). It most
+  likely comes from SmartThings Home Care in the cloud, which the dryer
+  advertises (`supportedModes: HOMECARE_WIZARD_V2`), so the bridge can't
+  forward it. If a later firmware exposes it, a `resource changed` line
+  will show where.
 - **Unverified so far:** a natural dryer finish, and what `delayEndTime`
   reports once a delayed cycle actually begins. Neither affects the start
   or finish notifications, which key on the progress step.
