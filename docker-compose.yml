@@ -24,10 +24,10 @@ services:
     network_mode: host
 
     # Your NAS account's uid:gid; run `id` on the NAS to see them. 1026:100
-    # is the first user account on a Synology NAS. Running as your account
-    # keeps data/ and certs/ yours, so you can read and edit them over SMB.
-    # After changing this, recreate the container (docker compose up -d);
-    # a restart keeps the old user.
+    # suits a Synology NAS (see "On a Synology NAS" in the README). Running
+    # as your account keeps data/ and certs/ yours, so you can read and edit
+    # them over SMB. After changing this, recreate the container
+    # (docker compose up -d); a restart keeps the old user.
     user: "1026:100"
 
     volumes:

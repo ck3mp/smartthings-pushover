@@ -37,7 +37,8 @@ id                                   # your uid and gid
 
 Run these as your own account, not with `sudo`, so the folders are yours.
 Open `docker-compose.yml`, set `user:` to the uid and gid that `id` printed
-(the file says `1026:100`, the first user account on a Synology NAS), and
+(the file says `1026:100`, which suits a
+[Synology NAS](#on-a-synology-nas)), and
 set `WASHER_IP` and/or `DRYER_IP`, `PUSHOVER_TOKEN` and `PUSHOVER_USER`.
 Leave everything else as it is. Then:
 
@@ -169,6 +170,39 @@ Instead of putting the token and user key in the compose file, point
 `PUSHOVER_TOKEN_FILE` and `PUSHOVER_USER_FILE` at files (for example
 `/run/secrets/pushover_token`) and mount them as secrets. A direct value
 always wins over its `_FILE` twin.
+
+### On a Synology NAS
+
+Notes from running the bridge under Container Manager on a Synology NAS.
+Nothing else in this README is specific to Synology.
+
+- **Where it goes.** Container Manager creates a `docker` shared folder;
+  the deployment lives in `/volume1/docker/smartthings-pushover`, with
+  `certs/` and `data/` inside it.
+- **The account.** The first user account on a Synology has uid 1026 and
+  is in the `users` group (gid 100), which is what `user:` in
+  `docker-compose.yml` says. Check yours with `id` over SSH.
+- **Root over SSH.** `docker` and `synoacltool` need root: run them after
+  `sudo -i`.
+- **A folder made over SMB (from Finder, say) can be unwritable by the
+  container.** It inherits the share's Windows-style permissions, which
+  give write access to the administrators group, and its ordinary Unix
+  mode can end up with no write for its owner: `ls -ldn data` shows
+  `dr-xr-xr-x+`. SMB goes by the share permissions, so you can still copy
+  files in from the Mac. The container goes by the Unix mode, so the
+  bridge can't write: the log starts with `file logging off: cannot write
+  to /data/logs: [Errno 13] Permission denied`, and cycle trackers aren't
+  saved. Owning the folder isn't enough, and nor is adding a write entry
+  for your account with `synoacltool -add`. The owner's write bit fixes
+  it:
+
+  ```sh
+  cd /volume1/docker/smartthings-pushover
+  chmod -R u+w data
+  ls -ldn data                       # the owner can now write: drwx…
+  docker exec smartthings-pushover sh -c 'touch /data/.probe && rm /data/.probe && echo writable'
+  docker restart smartthings-pushover
+  ```
 
 ## 3. Configuration reference
 

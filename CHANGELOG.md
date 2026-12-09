@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An "On a Synology NAS" section in the README: where the deployment
+  lives, the account in `user:`, and why a data folder made over SMB
+  isn't writable by the container until its owner gets the write bit
+  (`chmod -R u+w data`). Synology notes are kept out of the general
+  sections.
+
 ### Changed
 
 - `docker-compose.yml` runs the bridge as your NAS account
