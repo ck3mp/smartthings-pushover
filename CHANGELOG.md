@@ -9,9 +9,11 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - An "On a Synology NAS" section in the README: where the deployment
-  lives, the account in `user:`, and why a data folder made over SMB
-  isn't writable by the container until its owner gets the write bit
-  (`chmod -R u+w data`). Synology notes are kept out of the general
+  lives, the account in `user:`, and the data folder's permissions. A
+  folder made over SMB isn't writable by the container; the fix is to
+  give `data/` to your account in Linux mode
+  (`chown -R 1026:100 data && chmod -R u+rwX data`), which drops the
+  Synology access list. Synology notes are kept out of the general
   sections.
 
 ### Changed
