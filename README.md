@@ -184,25 +184,33 @@ Nothing else in this README is specific to Synology.
   `docker-compose.yml` says. Check yours with `id` over SSH.
 - **Root over SSH.** `docker` and `synoacltool` need root: run them after
   `sudo -i`.
-- **A folder made over SMB (from Finder, say) can be unwritable by the
-  container.** It inherits the share's Windows-style permissions, which
-  give write access to the administrators group, and its ordinary Unix
-  mode can end up with no write for its owner: `ls -ldn data` shows
-  `dr-xr-xr-x+`. SMB goes by the share permissions, so you can still copy
-  files in from the Mac. The container goes by the Unix mode, so the
-  bridge can't write: the log starts with `file logging off: cannot write
-  to /data/logs: [Errno 13] Permission denied`, and cycle trackers aren't
-  saved. Owning the folder isn't enough, and nor is adding a write entry
-  for your account with `synoacltool -add`. The owner's write bit fixes
-  it:
+- **Put `data/` in Linux mode.** Each file and folder on a Synology has
+  either a Synology access list (*ACL mode*, inherited from the shared
+  folder; what Finder and File Station give you) or plain Unix
+  permissions (*Linux mode*). SMB goes by the access list. The container
+  also needs the owner's write bit, which a folder made over SMB can
+  lack: `ls -ldn data` shows `dr-xr-xr-x+`, the log starts with `file
+  logging off: cannot write to /data/logs: [Errno 13] Permission
+  denied`, and cycle trackers aren't saved. Owning the folder doesn't
+  help, and nor does adding a write entry with `synoacltool -add`,
+  because neither sets that bit. `chmod` sets it, and switches the item
+  to Linux mode, dropping its access list. So once `data/` exists,
+  however it was made, give it to your account in Linux mode:
 
   ```sh
   cd /volume1/docker/smartthings-pushover
-  chmod -R u+w data
-  ls -ldn data                       # the owner can now write: drwx…
+  chown -R 1026:100 data               # your uid and gid
+  chmod -R u+rwX data
+  synoacltool -get data                # "It's Linux mode"
+  ls -ldn data                         # drwxr-xr-x, owned by 1026 100
   docker exec smartthings-pushover sh -c 'touch /data/.probe && rm /data/.probe && echo writable'
   docker restart smartthings-pushover
   ```
+
+  Your account then owns everything in it, so both SMB from the Mac and
+  the container can read and write. Other accounts can read at most.
+  Only `data/` needs this: `certs/` is mounted read-only, and the rest of
+  the deployment folder can keep the share's access list.
 
 ## 3. Configuration reference
 
