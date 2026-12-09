@@ -31,12 +31,15 @@ application token and user key, and the client certificate pair from
 mkdir -p smartthings-pushover/certs smartthings-pushover/data
 cd smartthings-pushover
 cp /path/to/client_fullchain.pem /path/to/client.key certs/
-chown 1000:1000 data
 curl -fsSLO https://raw.githubusercontent.com/ck3mp/smartthings-pushover/main/docker-compose.yml
+id                                   # your uid and gid
 ```
 
-Open `docker-compose.yml` and set `WASHER_IP` and/or `DRYER_IP`,
-`PUSHOVER_TOKEN` and `PUSHOVER_USER`. Leave everything else as it is. Then:
+Run these as your own account, not with `sudo`, so the folders are yours.
+Open `docker-compose.yml`, set `user:` to the uid and gid that `id` printed
+(the file says `1026:100`, the first user account on a Synology NAS), and
+set `WASHER_IP` and/or `DRYER_IP`, `PUSHOVER_TOKEN` and `PUSHOVER_USER`.
+Leave everything else as it is. Then:
 
 ```sh
 docker compose up -d
@@ -91,18 +94,23 @@ secrets, runs as an unprivileged user, and has a `HEALTHCHECK`.
 On the Docker host:
 
 1. Make a directory for the deployment and, inside it, `certs/` holding
-   the two certificate files and an empty `data/` for runtime state. The
-   container runs as uid 1000, so `data/` must be writable by that uid:
+   the two certificate files and an empty `data/` for runtime state. Make
+   them as your own account (not with `sudo`); the container runs as that
+   account (step 2), so it can read `certs/` and write `data/`:
 
    ```sh
    mkdir -p smartthings-pushover/certs smartthings-pushover/data
-   chown 1000:1000 smartthings-pushover/data
+   id                                 # your uid and gid, for step 2
    ```
 
-2. Copy [docker-compose.yml](docker-compose.yml) into that directory and
-   fill in the `environment:` block. The minimum is `WASHER_IP` and/or
-   `DRYER_IP`, `PUSHOVER_TOKEN` and `PUSHOVER_USER`; everything else has a
-   sensible default. The course-name lists shipped in the file are correct
+   Without `user:` in the compose file, the image runs as uid 1000.
+
+2. Copy [docker-compose.yml](docker-compose.yml) into that directory, set
+   `user:` to the uid and gid that `id` printed (recreate the container
+   with `docker compose up -d` whenever you change it; a restart keeps
+   the old user), and fill in the `environment:` block. The minimum is
+   `WASHER_IP` and/or `DRYER_IP`, `PUSHOVER_TOKEN` and `PUSHOVER_USER`;
+   everything else has a sensible default. The course-name lists shipped in the file are correct
    for the two tested models.
 
 3. Start it and watch the first connection:

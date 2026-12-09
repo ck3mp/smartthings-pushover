@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `docker-compose.yml` runs the bridge as your NAS account
+  (`user: "1026:100"`, the first account on a Synology NAS), as the
+  working NAS deployment already does. The README no longer says to
+  `chown` `data/` to uid 1000: make the folders as your own account and
+  set `user:` to the uid and gid that `id` prints.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added
