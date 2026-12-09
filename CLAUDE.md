@@ -3,6 +3,9 @@
 Checks: `uv run pytest -q`, `uv run ruff check .`, `uv run mypy smartthings_pushover`.
 (`ruff format --check` already fails on existing files; don't add new diffs.)
 
+The NAS it runs on is a Synology. Keep Synology-specific notes in the
+README's "On a Synology NAS" section, not in the general ones.
+
 ## Formatting an unformatted notification
 
 The user will bring a screenshot or text of a notification that shows a raw
