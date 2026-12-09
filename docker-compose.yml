@@ -5,7 +5,8 @@
 #
 # Put this file in a directory with two subdirectories:
 #   certs/   client_fullchain.pem + client.key from SmartThings-Local's setup_cert.py
-#   data/    runtime state; must be writable by uid 1000 (chown 1000:1000 data)
+#   data/    runtime state and daily logs; must be writable by the account
+#            in `user:` below
 # Then fill in the environment block below (blank = use the default shown
 # in the comment).
 
@@ -22,9 +23,16 @@ services:
     # several minutes. Nothing is exposed inbound.
     network_mode: host
 
+    # Your NAS account's uid:gid; run `id` on the NAS to see them. 1026:100
+    # is the first user account on a Synology NAS. Running as your account
+    # keeps data/ and certs/ yours, so you can read and edit them over SMB.
+    # After changing this, recreate the container (docker compose up -d);
+    # a restart keeps the old user.
+    user: "1026:100"
+
     volumes:
       - ./certs:/config:ro
-      - ./data:/data
+      - ./data:/data:rw
 
     environment:
       # ---- Appliances -----------------------------------------------

@@ -13,7 +13,8 @@ services:
     volumes:
       # Directory containing client_fullchain.pem + client.key
       - ${CERT_DIR:-./certs}:/config:ro
-      # Persisted cycle trackers (git-ignored). Must be writable by uid 1000.
+      # Persisted cycle trackers (git-ignored). The image runs as uid 1000;
+      # Docker Desktop on a Mac maps that to you, so no chown is needed there.
       - ${DATA_DIR:-./data}:/data
     env_file:
       - .env
