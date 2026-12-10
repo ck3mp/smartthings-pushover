@@ -24,6 +24,15 @@ All notable changes to this project are recorded here. The format follows
   `chown` `data/` to uid 1000: make the folders as your own account and
   set `user:` to the uid and gid that `id` prints.
 
+### Fixed
+
+- A local `docker build` after a code change could ship the old code. uv
+  caches the project's own wheel by `pyproject.toml`, so with that file
+  unchanged the build reused the previous wheel from its cache mount. The
+  Dockerfile now reinstalls the project on every build
+  (`--reinstall-package smartthings-pushover`). Images built by CI start
+  with an empty cache, so the published images weren't affected.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

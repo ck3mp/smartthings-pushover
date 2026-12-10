@@ -24,11 +24,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 # Then the project itself, installed non-editable so the runtime stage
-# needs only the venv.
+# needs only the venv. uv caches the project's own wheel by
+# pyproject.toml, so without --reinstall-package a code change with an
+# unchanged pyproject.toml would reuse the old wheel from the cache mount.
 COPY README.md ./
 COPY smartthings_pushover/ ./smartthings_pushover/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
+    uv sync --frozen --no-dev --no-editable --reinstall-package smartthings-pushover
 
 
 FROM ${PYTHON_IMAGE}
