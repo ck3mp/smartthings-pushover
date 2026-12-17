@@ -90,7 +90,12 @@ class ApplianceBridge:
         self._sweep_timer: threading.Timer | None = None
         self._sweep_lock = threading.Lock()
 
-        self.tracker = CycleTracker(course_names=dict(app.course_names), kind=app.kind)
+        self.tracker = CycleTracker(
+            course_names=dict(app.course_names),
+            kind=app.kind,
+            finish_change_s=cfg.finish_change_s,
+            forwarded=cfg.events,
+        )
         self._store = store
         if store is None and persist and cfg.state_dir:
             self._store = TrackerStore(Path(cfg.state_dir) / f"{app.kind}.json", self.log)

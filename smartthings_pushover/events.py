@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import html as _html
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, tzinfo
 from typing import Any
@@ -24,6 +24,10 @@ from .config import EventKind
 from .kinds import spec
 
 Field = tuple[str, str]
+
+# A new finish estimate has to hold this long before it is announced, so a
+# stale sweep or someone still pressing buttons does not send a message.
+FINISH_SETTLE_S = 60.0
 
 
 def make_fields(*pairs: tuple[str, str | None]) -> tuple[Field, ...]:
@@ -57,16 +61,20 @@ class CycleTracker:
     """Mutable bookkeeping that spans a cycle: when it started and what
     course it ran, so the finished message can report the duration.
 
-    `started_at`, `course`, `initial_remaining_s` and `scheduled` are the
-    persisted part (see `to_dict` / `restore`); the rest is static
+    `started_at`, `course`, `initial_remaining_s`, `scheduled` and
+    `told_finish` are the persisted part (see `to_dict` / `restore`); the rest is static
     configuration for message wording."""
 
     started_at: float | None = None
     course: str | None = None
     initial_remaining_s: int | None = None
     scheduled: bool = False  # Delay End is armed; the cycle proper hasn't begun
+    told_finish: float | None = None  # the finish time the user last heard (epoch)
+    finish_off_since: float | None = None  # when the estimate left told_finish
     course_names: Mapping[str, str] = field(default_factory=dict)
     kind: str = "washer"  # picks the phase wording
+    finish_change_s: float = 900.0  # how far the estimate may drift unannounced
+    forwarded: Collection[str] = ()  # event kinds the user actually receives
 
     @property
     def active(self) -> bool:
@@ -87,6 +95,7 @@ class CycleTracker:
             "course": self.course,
             "initial_remaining_s": self.initial_remaining_s,
             "scheduled": self.scheduled,
+            "told_finish": self.told_finish,
         }
 
     def restore(self, data: Mapping[str, Any]) -> None:
@@ -97,18 +106,33 @@ class CycleTracker:
         remaining = data.get("initial_remaining_s")
         self.initial_remaining_s = int(remaining) if isinstance(remaining, int | float) else None
         self.scheduled = bool(data.get("scheduled", False))
+        told = data.get("told_finish")
+        self.told_finish = float(told) if isinstance(told, int | float) else None
 
     def _reset(self) -> None:
         self.started_at = None
         self.course = None
         self.initial_remaining_s = None
         self.scheduled = False
+        self.told_finish = None
+        self.finish_off_since = None
 
     def _begin(self, s: ApplianceState, now: float | None) -> None:
         self.started_at = now
         self.course = s.course
         self.initial_remaining_s = s.remaining_s
         self.scheduled = False
+        self.told_finish = None
+        self.finish_off_since = None
+
+    def _tell_finish(self, s: ApplianceState, now: float) -> None:
+        """The user now knows the current estimate. A cycle that got longer
+        also raises `initial_remaining_s`, or a restart would take it for a
+        different cycle (see `_baseline`)."""
+        self.finish_off_since = None
+        if s.remaining_s:
+            self.told_finish = now + s.remaining_s
+            self.initial_remaining_s = max(self.initial_remaining_s or 0, s.remaining_s)
 
 
 def fmt_duration(seconds: int | float | None) -> str | None:
@@ -255,6 +279,15 @@ def detect(
     ):
         events.append(Event("phase_changed", name, _phase(is_, tracker, now, tz)))
 
+    # ---- finish estimate -------------------------------------------------
+    if started_now or any(
+        ev.kind in tracker.forwarded and "Estimated Finish" in dict(ev.fields) for ev in events
+    ):
+        tracker._tell_finish(is_, now)
+    elif _finish_moved(is_, tracker, now):
+        events.append(Event("finish_changed", name, _finish_changed(is_, tracker, now, tz)))
+        tracker._tell_finish(is_, now)
+
     # ---- alarms -------------------------------------------------------
     # The washer's Drum Clean reminder is also an alarm item; it is not an
     # error, so take it out first and handle it under maintenance.
@@ -319,6 +352,26 @@ def detect(
         events.append(Event("child_lock", name, make_fields(("Child Lock", state))))
 
     return events
+
+
+def _finish_moved(s: ApplianceState, t: CycleTracker, now: float) -> bool:
+    """The estimate has been at least `finish_change_s` away from the one
+    the user last heard for `FINISH_SETTLE_S`. Captured on the WW80 on
+    2026-12-17: 16 min into a Cotton wash the remaining time went from
+    about 1h 11m to 3h 04m in one step. Ordinary drift is a few minutes."""
+    if not s.running or s.finished or t.scheduled or not s.remaining_s:
+        t.finish_off_since = None
+        return False
+    finish = now + s.remaining_s
+    if t.told_finish is None:  # joined mid-cycle: nothing to compare with yet
+        t.told_finish = finish
+        return False
+    if abs(finish - t.told_finish) < t.finish_change_s:
+        t.finish_off_since = None
+        return False
+    if t.finish_off_since is None:
+        t.finish_off_since = now
+    return now - t.finish_off_since >= FINISH_SETTLE_S
 
 
 def _has_drum_clean_counter(s: ApplianceState) -> bool:
@@ -416,6 +469,24 @@ def _resumed(
         ("Phase", _phase_label(s, t)),
         ("Time Remaining", fmt_duration(s.remaining_s) if s.remaining_s else None),
         ("Estimated Finish", _eta(s, now, tz)),
+    )
+
+
+def _finish_changed(
+    s: ApplianceState, t: CycleTracker, now: float, tz: tzinfo | None
+) -> tuple[Field, ...]:
+    change = was = None
+    if t.told_finish is not None and s.remaining_s:
+        # Whole clock minutes, so the change matches the two times shown.
+        minutes = int((now + s.remaining_s) // 60) - int(t.told_finish // 60)
+        change = f"{fmt_duration(abs(minutes) * 60)} {'Later' if minutes > 0 else 'Earlier'}"
+        was = fmt_clock(t.told_finish, tz)
+    return make_fields(
+        ("Status", "Finish Time Changed"),
+        ("Change", change),
+        ("Time Remaining", fmt_duration(s.remaining_s) if s.remaining_s else None),
+        ("Estimated Finish", _eta(s, now, tz)),
+        ("Previous Estimate", was),
     )
 
 

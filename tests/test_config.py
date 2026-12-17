@@ -19,7 +19,7 @@ REQUIRED = {"WASHER_IP": "192.168.1.50", "PUSHOVER_TOKEN": "t", "PUSHOVER_USER":
 PREFIXES = ("WASHER_", "DRYER_", "PUSHOVER_", "EVENTS",
             "EVENT_PRIORITIES", "QUIET_", "STARTUP_NOTIFY", "OFFLINE_AFTER_S", "HEALTH_INTERVAL_S",
             "PING_INTERVAL_S", "HOT_POLL", "LOG_", "CERT_PATH", "KEY_PATH", "STATE_DIR",
-            "HEARTBEAT_PATH", "ALARM_REPEAT_S")
+            "HEARTBEAT_PATH", "ALARM_REPEAT_S", "FINISH_CHANGE_S")
 
 
 @pytest.fixture
@@ -42,6 +42,7 @@ def test_defaults(env):
     assert cfg.appliance("dryer") is None
     assert cfg.events == frozenset(DEFAULT_EVENTS)
     assert "startup" not in cfg.events
+    assert "finish_changed" in cfg.events and cfg.finish_change_s == 900
     assert cfg.cert_path == "/config/client_fullchain.pem"
     assert cfg.pushover_priority == 0 and cfg.pushover_alarm_priority == 1
     assert cfg.quiet_hours is None and cfg.event_priorities == {}
@@ -137,6 +138,7 @@ def test_priority_range(env):
         ("OFFLINE_AFTER_S", "-1"),
         ("OFFLINE_AFTER_S", "nan"),
         ("ALARM_REPEAT_S", "-5"),
+        ("FINISH_CHANGE_S", "0"),
     ],
 )
 def test_tuning_minimums(env, var, value):

@@ -6,6 +6,21 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `finish_changed` event (on by default): `Finish Time Changed` when the
+  estimated finish has moved by 15 minutes or more, either way, from the
+  last one you were sent, with the `Change`, `Time Remaining`, the new
+  `Estimated Finish` and the `Previous Estimate`. The move has to hold for
+  a minute, and nothing is sent if another message has already given the
+  new time. `FINISH_CHANGE_S` sets the threshold. If you list your own
+  `EVENTS`, add `finish_changed` to it.
+
+### Fixed
+
+- Restarting the bridge after a cycle had got longer than its first
+  estimate lost the start time, so the finished message had no `Duration`.
+
 ## [1.2.1] - 2026-12-17
 
 ### Added
