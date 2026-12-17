@@ -6,6 +6,7 @@ from smartthings_pushover.alarms import (
     cleared_fields,
     codes_in,
     is_cleared,
+    split_drum_clean,
     throttle_key,
 )
 
@@ -18,6 +19,13 @@ REAL_DOOR_ALARM = (
 REAL_CLEARED = (
     ("items", "{id=0, description=Alarm, alarmType=Device, code=ErrorCode, "
               "triggeredTime=2026-10-05T14:22:09, state=Deleted}"),
+)
+
+
+# Captured on the WW80 on 2026-12-17 when its Drum Clean reminder went off.
+REAL_DRUM_CLEAN = (
+    ("items", "{id=0, description=Alarm, alarmType=Device, code=DrumClean, "
+              "triggeredTime=2026-12-17T13:05:42, state=Created}"),
 )
 
 
@@ -85,3 +93,15 @@ def test_cleared_shape():
     )
     # Nothing standing before (e.g. joined mid-way): still no raw dump.
     assert cleared_fields(REAL_CLEARED, (), UTC) == (("Status", "Cleared"), ("Cleared", "14:22"))
+
+
+def test_split_drum_clean():
+    assert split_drum_clean(REAL_DRUM_CLEAN) == ((), True)
+    assert split_drum_clean(REAL_DOOR_ALARM) == (REAL_DOOR_ALARM, False)
+    assert split_drum_clean(()) == ((), False)
+    deleted = (("items", REAL_DRUM_CLEAN[0][1].replace("Created", "Deleted")),)
+    assert split_drum_clean(deleted) == ((), False)
+    # A real error in the same list survives, whichever comes first.
+    door, drum = REAL_DOOR_ALARM[0][1], REAL_DRUM_CLEAN[0][1]
+    assert split_drum_clean((("items", f"{door}, {drum}"),)) == (REAL_DOOR_ALARM, True)
+    assert split_drum_clean((("items", f"{drum}, {door}"),)) == (REAL_DOOR_ALARM, True)

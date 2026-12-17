@@ -256,32 +256,43 @@ def detect(
         events.append(Event("phase_changed", name, _phase(is_, tracker, now, tz)))
 
     # ---- alarms -------------------------------------------------------
-    if was.alarms != is_.alarms and is_.alarms:
-        if alarms.is_cleared(is_.alarms):
-            # The firmware reports a clear as a `state=Deleted` item
-            # before the resource goes back to `{}`.
-            codes = alarms.cleared_codes(is_.alarms, was.alarms)
-            events.append(
-                Event(
-                    "alarm_cleared",
-                    f"{name}: Error Cleared",
-                    alarms.cleared_fields(is_.alarms, was.alarms, tz),
-                    dedupe_key="cleared:" + ",".join(codes),
-                )
-            )
-        else:
+    # The washer's Drum Clean reminder is also an alarm item; it is not an
+    # error, so take it out first and handle it under maintenance.
+    was_errors, was_drum_alarm = alarms.split_drum_clean(was.alarms)
+    errors, drum_alarm = alarms.split_drum_clean(is_.alarms)
+    if was_errors != errors and errors:
+        if not alarms.is_cleared(errors):
             events.append(
                 Event(
                     "alarm",
                     f"{name}: Error",
-                    alarms.alarm_fields(is_.alarms, tz),
-                    dedupe_key=alarms.throttle_key(is_.alarms),
+                    alarms.alarm_fields(errors, tz),
+                    dedupe_key=alarms.throttle_key(errors),
+                )
+            )
+        elif was_errors or not was_drum_alarm:
+            # The firmware reports a clear as a `state=Deleted` item
+            # before the resource goes back to `{}`. It can lose its code,
+            # so a clear straight after a lone Drum Clean reminder belongs
+            # to the reminder: no error was standing, so say nothing.
+            codes = alarms.cleared_codes(errors, was_errors)
+            events.append(
+                Event(
+                    "alarm_cleared",
+                    f"{name}: Error Cleared",
+                    alarms.cleared_fields(errors, was_errors, tz),
+                    dedupe_key="cleared:" + ",".join(codes),
                 )
             )
         # Back to `{}`: silent. The Deleted item above already said so.
 
     # ---- maintenance ----------------------------------------------------
-    if _drum_clean_now_due(was, is_):
+    # The wash counter makes the better message (and fires once), so the
+    # alarm item only counts on a machine that doesn't report the counter.
+    # The counter is read by the sweep, up to 5 minutes after the alarm.
+    if _drum_clean_now_due(was, is_) or (
+        drum_alarm and not was_drum_alarm and not _has_drum_clean_counter(is_)
+    ):
         events.append(
             Event(
                 "maintenance",
@@ -308,6 +319,10 @@ def detect(
         events.append(Event("child_lock", name, make_fields(("Child Lock", state))))
 
     return events
+
+
+def _has_drum_clean_counter(s: ApplianceState) -> bool:
+    return s.washes_since_drum_clean is not None and bool(s.drum_clean_due_at)
 
 
 def _drum_clean_now_due(was: ApplianceState, is_: ApplianceState) -> bool:
@@ -337,9 +352,10 @@ def _local_date(stamp: str | None, tz: tzinfo | None) -> str | None:
 
 
 def _drum_clean(s: ApplianceState, tz: tzinfo | None) -> tuple[Field, ...]:
+    washes = s.washes_since_drum_clean
     return make_fields(
         ("Status", "Drum Clean Due"),
-        ("Washes Since Last Clean", str(s.washes_since_drum_clean)),
+        ("Washes Since Last Clean", None if washes is None else str(washes)),
         ("Last Drum Clean", _local_date(s.last_drum_clean, tz)),
         ("Action", "Run the Drum Clean programme with the drum empty and no detergent"),
     )

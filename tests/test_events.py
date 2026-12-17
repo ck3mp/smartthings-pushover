@@ -267,6 +267,13 @@ def test_phase_changes_only_while_running():
     assert kinds(evs) == ["cycle_started"]
 
 
+def test_drum_clean_phase_label():
+    """Progress value captured from the WW80 on 2026-12-17."""
+    evs = detect(st(machine_state="Run", progress="None"),
+                 st(machine_state="Run", progress="Drumcleaning"), CycleTracker(), NAME)
+    assert f(evs[0])["Status"] == "Cleaning Drum"
+
+
 def test_unknown_phase_uses_raw_value():
     t = CycleTracker()
     evs = detect(st(machine_state="Run", progress="Wash"),
@@ -318,6 +325,60 @@ def test_alarm_real_cleared_shape():
 
 
 # ---- maintenance -------------------------------------------------------------
+def drum_alarm(clock="13:05:42"):
+    """Verbatim flattened shape captured from the WW80 on 2026-12-17."""
+    return (("items", "{id=0, description=Alarm, alarmType=Device, code=DrumClean, "
+                      f"triggeredTime=2026-12-17T{clock}, state=Created}}"),)
+
+
+DOOR = ("{id=1, description=Alarm, alarmType=Device, code=ErrorCode_DC, "
+        "triggeredTime=2026-12-17T13:05:50, state=Created}")
+
+
+def test_drum_clean_alarm_is_left_to_the_counter():
+    """WW80, 2026-12-17: the alarm came at 13:05, the counter at 13:09."""
+    t = CycleTracker()
+    counter = {"washes_since_drum_clean": 39, "drum_clean_due_at": 40}
+    first = st(alarms=drum_alarm(), **counter)
+    again = st(alarms=drum_alarm("13:05:56"), **counter)
+    assert detect(st(**counter), first, t, NAME) == []
+    assert detect(first, again, t, NAME) == []
+    counter["washes_since_drum_clean"] = 40
+    assert kinds(detect(again, st(alarms=drum_alarm(), **counter), t, NAME)) == ["maintenance"]
+
+
+def test_drum_clean_alarm_without_a_counter_is_maintenance():
+    t = CycleTracker()
+    evs = detect(st(), st(alarms=drum_alarm()), t, NAME, tz=timezone(timedelta(hours=1)))
+    assert kinds(evs) == ["maintenance"]
+    assert evs[0].title == "Washer: Drum Clean Due"
+    assert evs[0].fields == (
+        ("Status", "Drum Clean Due"),
+        ("Action", "Run the Drum Clean programme with the drum empty and no detergent"),
+    )
+    assert evs[0].dedupe_key == "drum_clean"
+    assert detect(st(alarms=drum_alarm()), st(alarms=drum_alarm("13:05:56")), t, NAME) == []
+
+
+def test_error_alongside_drum_clean_alarm_still_fires():
+    t = CycleTracker()
+    both = (("items", f"{drum_alarm()[0][1]}, {DOOR}"),)
+    evs = detect(st(alarms=drum_alarm()), st(alarms=both), t, NAME, tz=UTC)
+    assert kinds(evs) == ["alarm"]
+    assert evs[0].dedupe_key == "DC"
+    assert f(evs[0])["Code"] == "DC" and "Details" not in f(evs[0])
+
+
+def test_drum_clean_alarm_clearing_is_silent():
+    """The WW80 went straight to `{}` (2026-12-17). A brief Deleted item could
+    have fallen between polls, perhaps without its code like the DV80's."""
+    t = CycleTracker()
+    for code in ("DrumClean", "ErrorCode"):
+        item = drum_alarm()[0][1].replace("Created", "Deleted").replace("DrumClean", code)
+        assert detect(st(alarms=drum_alarm()), st(alarms=(("items", item),)), t, NAME) == []
+    assert detect(st(alarms=drum_alarm()), st(), t, NAME) == []
+
+
 def drum(n, due=40, last="2026-09-24T18:33:21"):
     """The washer's drum-clean counter as flattened from /course/vs/0,
     captured on the WW80 on 2026-12-08: WashingTimes_36,

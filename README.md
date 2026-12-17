@@ -295,7 +295,7 @@ Estimated Finish: 16:47
 | `phase_changed`   | Wash → Rinse → Spin (washer), Drying → Cooling (dryer)        | Status, Time Remaining, Estimated Finish, Percentage Complete |
 | `alarm`           | The appliance raises an error                                | Status: Error, Code, Meaning (4C water supply, 5C drain, DC door, …), Raised (local time); raw Details when the code is unknown |
 | `alarm_cleared`   | An error is cleared on the appliance (normal priority)       | Status: Cleared, Code, Meaning, Cleared (local time) |
-| `maintenance`     | The washer's count of washes since its last Drum Clean reaches the count at which it proposes one (40 on the WW80) | Status: Drum Clean Due, Washes Since Last Clean, Last Drum Clean (date), Action |
+| `maintenance`     | The washer's count of washes since its last Drum Clean reaches the count at which it proposes one (40 on the WW80); on a machine without that count, its own Drum Clean alarm | Status: Drum Clean Due, Washes Since Last Clean, Last Drum Clean (date), Action |
 | `power_on` / `power_off` | Panel power toggled                                   | Status |
 | `remote_control`  | Remote-control (SmartThings) toggle on the panel changed      | Remote Control: Enabled / Disabled |
 | `child_lock`      | Child lock changed                                           | Child Lock: On / Off |
@@ -482,6 +482,10 @@ it alone.
 - **Maintenance reminders.** The washer counts washes since its last Drum
   Clean in `/course/vs/0` (`WashingTimes_36`, `DrumCleanProposal_40`) and
   the bridge sends `maintenance` when the count reaches the proposal. The
+  washer also raises an alarm for it (`code=DrumClean`), with a new
+  timestamp on every read. That isn't an error, so it is logged but not
+  sent as one; the message follows when the count is next read, within
+  five minutes. The
   dryer's "Clean the heat exchanger" reminder in the SmartThings app is
   not in the dryer's local resource tree (a full read of a DV80 on
   2026-12-08 had no heat-exchanger, filter or cycle-count field). It most
