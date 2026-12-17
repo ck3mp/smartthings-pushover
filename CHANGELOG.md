@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-17
+
 ### Added
 
 - An "On a Synology NAS" section in the README: where the deployment
@@ -26,6 +28,15 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- The washer's Drum Clean reminder no longer arrives as three high-priority
+  `Error` messages with a raw `Details` line before the `Drum Clean Due`
+  one. The WW80 also raises it as an alarm (`code=DrumClean`) with a
+  new timestamp on every read, which got past the repeat limit. It is now
+  treated as maintenance: you get the one `Drum Clean Due` message. A
+  washer that doesn't report its wash count gets that message from the
+  alarm instead. Real errors raised at the same time still come through.
+- The Drum Clean programme's phase reads `Cleaning Drum` instead of the raw
+  `Drumcleaning`.
 - A local `docker build` after a code change could ship the old code. uv
   caches the project's own wheel by `pyproject.toml`, so with that file
   unchanged the build reused the previous wheel from its cache mount. The
@@ -127,7 +138,8 @@ First public release.
 - Verified live against a WW80CGC04DAEEU washer and a DV80CGC0B0AEEU
   dryer, including a real door-open alarm and Delay End.
 
-[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/ck3mp/smartthings-pushover/compare/v1.0.0...v1.0.1

@@ -51,7 +51,11 @@ Captured so far:
   previous alarm (DV80, 2026-10-05)
 - `/course/vs/0` options `WashingTimes_N`, `DrumCleanProposal_40`,
   `DrumCleanLog_<ISO>|…` → `maintenance` (Drum Clean Due) when N reaches
-  the proposal (WW80, 2026-12-08). The DV80's SmartThings heat-exchanger
+  the proposal (WW80, 2026-12-08). The washer also raises
+  `code=DrumClean, state=Created` in `/alarms/vs/0`, restamped on
+  every read (WW80, 2026-12-17): stripped by `alarms.split_drum_clean()`,
+  `maintenance` only if there is no counter. It went straight to `{}` when
+  the washer left `Finish`. The DV80's SmartThings heat-exchanger
   reminder is not in its local tree.
 
 ## Debugging a missed notification

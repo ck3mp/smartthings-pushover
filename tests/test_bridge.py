@@ -390,6 +390,34 @@ def test_drum_clean_due_is_sent_once_at_normal_priority():
     assert sender.submitted[0]["priority"] == 0
 
 
+def test_drum_clean_alarm_and_counter_send_one_message():
+    """The WW80's sequence on 2026-12-17: the alarm restamped on every
+    read, then the sweep read the counter."""
+    def links(washes):
+        options = [f"WashingTimes_{washes}", "DrumCleanProposal_40", "DrumCleanLog_Empty"]
+        return {**IDLE_LINKS, "/course/vs/0": {"x.com.samsung.da.options": options}}
+
+    def alarm(clock):
+        return {"x.com.samsung.da.items": [{
+            "x.com.samsung.da.id": "0",
+            "x.com.samsung.da.description": "Alarm",
+            "x.com.samsung.da.alarmType": "Device",
+            "x.com.samsung.da.code": "DrumClean",
+            "x.com.samsung.da.triggeredTime": f"2026-12-17T{clock}",
+            "x.com.samsung.da.state": "Created",
+        }]}
+
+    bridge, sender, _ = make_bridge(links(39))
+    bridge.seed(FakeSession(links(39)))
+    for clock in ("13:05:42", "13:05:56", "13:06:12"):
+        deliver(bridge, "/alarms/vs/0", alarm(clock))
+    assert messages(sender) == []
+    bridge.seed(FakeSession({**links(40), "/alarms/vs/0": alarm("13:06:12")}))
+    deliver(bridge, "/alarms/vs/0", alarm("13:09:30"))
+    assert messages(sender) == ["Status: Drum Clean Due"]
+    assert sender.submitted[0]["priority"] == 0
+
+
 # ---- persistence -----------------------------------------------------------
 def test_tracker_persists_and_restores(tmp_path):
     store = TrackerStore(tmp_path / "washer.json")

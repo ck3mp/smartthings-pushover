@@ -72,6 +72,35 @@ ALARM_CODES: dict[str, str] = {
 _CODE_RE = re.compile(r"\bcode=(?:ErrorCode_)?([0-9A-Za-z]{1,7})\b")
 
 
+# The WW80's own Drum Clean reminder arrives as an alarm, though it is not
+# an error. Captured on 2026-12-17, with a fresh stamp on every read:
+#   items: {id=0, description=Alarm, alarmType=Device, code=DrumClean,
+#           triggeredTime=2026-12-17T13:05:42, state=Created}
+# It stood from the end of the wash until the washer left `Finish` 10 min
+# later, then read `{}`; no `state=Deleted` item was seen between the polls.
+_DRUM_CLEAN_ITEM_RE = re.compile(r"\{[^{}]*\bcode=DrumClean\b[^{}]*\}(?:, )?")
+
+
+def split_drum_clean(
+    alarms: Iterable[tuple[str, str]],
+) -> tuple[tuple[tuple[str, str], ...], bool]:
+    """Separate the Drum Clean reminder from real errors. Returns the pairs
+    without any `code=DrumClean` item, and whether such an item is raised
+    (present and not `state=Deleted`)."""
+    errors: list[tuple[str, str]] = []
+    raised = False
+    for key, value in alarms:
+        items = _DRUM_CLEAN_ITEM_RE.findall(value)
+        if not items:
+            errors.append((key, value))
+            continue
+        raised = raised or any("state=Deleted" not in item for item in items)
+        rest = _DRUM_CLEAN_ITEM_RE.sub("", value).removesuffix(", ")
+        if rest:
+            errors.append((key, rest))
+    return tuple(errors), raised
+
+
 def codes_in(alarms: Iterable[tuple[str, str]]) -> list[str]:
     """Every `code=XX` / `code=ErrorCode_XX` value found in the flattened
     alarm pairs, upper-cased, in first-seen order."""

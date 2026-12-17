@@ -45,6 +45,7 @@ WASHER = KindSpec(
             "Wash": "Washing",
             "Rinse": "Rinsing",
             "Spin": "Spinning",
+            "Drumcleaning": "Cleaning Drum",  # WW80 Drum Clean, 2026-12-17
             "Finish": "Finishing",
         }
     ),
