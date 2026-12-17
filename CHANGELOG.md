@@ -6,6 +6,23 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
+### Added
+
+- `finish_changed` event (on by default): `Finish Time Changed` when the
+  estimated finish has moved by 15 minutes or more, either way, from the
+  last one you were sent, with the `Change`, `Time Remaining`, the new
+  `Estimated Finish` and the `Previous Estimate`. The move has to hold for
+  a minute, and nothing is sent if another message has already given the
+  new time. `FINISH_CHANGE_S` sets the threshold. If you list your own
+  `EVENTS`, add `finish_changed` to it.
+
+### Fixed
+
+- Restarting the bridge after a cycle had got longer than its first
+  estimate lost the start time, so the finished message had no `Duration`.
+
 ## [1.2.1] - 2026-12-17
 
 ### Added
@@ -138,7 +155,8 @@ First public release.
 - Verified live against a WW80CGC04DAEEU washer and a DV80CGC0B0AEEU
   dryer, including a real door-open alarm and Delay End.
 
-[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.0.1...v1.1.0

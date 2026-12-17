@@ -418,6 +418,22 @@ def test_drum_clean_alarm_and_counter_send_one_message():
     assert sender.submitted[0]["priority"] == 0
 
 
+def test_finish_change_is_sent_with_the_configured_threshold(monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr("smartthings_pushover.events.time.time", lambda: clock[0])
+    events = frozenset({"cycle_started", "finish_changed"})
+    bridge, sender, _ = make_bridge(
+        dict(IDLE_LINKS), make_cfg(events=events, finish_change_s=600.0))
+    bridge.seed(FakeSession(IDLE_LINKS))
+    for minute, left in ((0, "01:27:00"), (16, "01:23:00"), (17, "01:22:00"), (18, "01:21:00")):
+        clock[0] = 1_000_000.0 + minute * 60
+        deliver(bridge, "/operational/state/vs/0",
+                with_state(IDLE_LINKS, "Run", "Wash", left)["/operational/state/vs/0"])
+    assert messages(sender) == ["Status: Started", "Status: Finish Time Changed"]
+    assert "Change: 12m Later" in plain(sender.submitted[1])
+    assert sender.submitted[1]["priority"] == 0
+
+
 # ---- persistence -----------------------------------------------------------
 def test_tracker_persists_and_restores(tmp_path):
     store = TrackerStore(tmp_path / "washer.json")

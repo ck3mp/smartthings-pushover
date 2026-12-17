@@ -281,6 +281,122 @@ def test_unknown_phase_uses_raw_value():
     assert f(evs[0])["Status"] == "Steam"
 
 
+# ---- finish estimate -----------------------------------------------------------
+class Cycle:
+    """Feeds snapshots to detect() as (minutes since start, minutes left)."""
+
+    def __init__(self, left=87, **tracker):
+        self.t = CycleTracker(**tracker)
+        self.prev = st()
+        self.at(0, left)
+
+    def at(self, minute, left, **kw):
+        state = {"machine_state": "Run", "progress": "Wash", **kw}
+        cur = st(remaining_s=None if left is None else left * 60, **state)
+        evs = detect(self.prev, cur, self.t, NAME, now=minute * 60.0, tz=UTC)
+        self.prev = cur
+        return evs
+
+
+def test_finish_jump_is_announced_once_after_settling():
+    """WW80 Cotton wash, 2026-12-17: 1h 27m at the start, then 16 min in
+    the remaining time went from 1h 11m to 3h 04m."""
+    c = Cycle(87)
+    assert c.at(15, 72) == []
+    assert c.at(16, 184) == []  # not yet: it has to hold
+    evs = c.at(17, 183)
+    assert kinds(evs) == ["finish_changed"]
+    assert evs[0].title == NAME
+    assert evs[0].fields == (
+        ("Status", "Finish Time Changed"), ("Change", "1h 53m Later"),
+        ("Time Remaining", "3h 03m"), ("Estimated Finish", "03:20"),
+        ("Previous Estimate", "01:27"))
+    assert c.at(18, 182) == [] and c.at(60, 140) == []
+
+
+def test_finish_earlier():
+    c = Cycle(143)
+    c.at(40, 79)
+    evs = c.at(41, 78)
+    assert f(evs[0])["Change"] == "24m Earlier"
+
+
+def test_finish_drift_and_glitches_are_silent():
+    c = Cycle(87)
+    assert c.at(10, 80) == []  # 3 min of drift
+    assert c.at(11, 184) == []  # a stale or half-updated reading...
+    assert c.at(11.2, 76) == []  # ...put right
+    assert c.at(12, 184) == []  # the settling time starts again
+    assert c.at(12.5, 75) == []
+    assert c.at(13, None) == []
+    # Small steps add up against the estimate the user was given.
+    c.at(20, 81)
+    assert c.at(21, 80) == []  # 14 min out
+    c.at(22, 80)
+    assert kinds(c.at(23, 79)) == ["finish_changed"]
+
+
+def test_finish_change_threshold_is_configurable():
+    c = Cycle(87, finish_change_s=300)
+    c.at(10, 83)
+    assert kinds(c.at(11, 82)) == ["finish_changed"]
+
+
+def test_finish_already_given_by_another_message():
+    # phase_changed reaches the user and carries the new time: no repeat.
+    c = Cycle(87, forwarded={"phase_changed"})
+    c.at(16, 184)
+    assert kinds(c.at(16.5, 183, progress="Rinse")) == ["phase_changed"]
+    assert c.at(18, 182, progress="Rinse") == []
+    # Not forwarded: the user has not heard, so say it.
+    c = Cycle(87)
+    c.at(16, 184)
+    assert kinds(c.at(16.5, 183, progress="Rinse")) == ["phase_changed"]
+    assert kinds(c.at(18, 182, progress="Rinse")) == ["finish_changed"]
+
+
+def test_finish_change_around_pause_end_and_delay():
+    c = Cycle(87)
+    assert kinds(c.at(10, 77, machine_state="Pause")) == ["cycle_paused"]
+    assert c.at(40, 76, machine_state="Pause") == []  # no estimate while paused
+    assert kinds(c.at(41, 77)) == ["cycle_resumed"]
+    assert kinds(c.at(42, 76)) == ["finish_changed"]
+    # `Finish` can stand for a long time at 1 minute left.
+    assert kinds(c.at(118, 1, progress="Finish")) == ["cycle_finished"]
+    assert c.at(150, 1, progress="Finish") == []
+    assert c.t.told_finish is None
+    # Waiting on Delay End.
+    t = CycleTracker()
+    wait = st(machine_state="Run", progress="None", remaining_s=14400, delay_end_s=14400)
+    assert kinds(detect(st(), wait, t, NAME, now=0.0)) == ["cycle_scheduled"]
+    for now in (3000.0, 3100.0):
+        again = st(machine_state="Run", progress="None", remaining_s=14400, delay_end_s=14400,
+                   energy_wh=int(now))
+        assert detect(wait, again, t, NAME, now=now) == []
+
+
+def test_finish_change_survives_a_restart():
+    c = Cycle(87)
+    c.at(16, 184)
+    c.at(17, 183)
+    t = CycleTracker()
+    t.restore(c.t.to_dict())
+    # Longer than the first estimate, but still the same cycle.
+    assert detect(None, st(machine_state="Run", progress="Wash", remaining_s=180 * 60),
+                  t, NAME, now=20 * 60.0) == []
+    assert t.started_at == 0.0
+    assert t.told_finish == c.t.told_finish
+
+
+def test_finish_joined_mid_cycle_uses_the_first_estimate_seen():
+    t = CycleTracker()
+    states = [st(machine_state="Run", progress="Wash", remaining_s=m * 60) for m in (60, 59, 90, 89)]
+    assert detect(None, states[0], t, NAME, now=0.0) == []
+    assert detect(states[0], states[1], t, NAME, now=60.0) == []
+    assert detect(states[1], states[2], t, NAME, now=120.0) == []
+    assert kinds(detect(states[2], states[3], t, NAME, now=180.0)) == ["finish_changed"]
+
+
 # ---- alarms ------------------------------------------------------------------
 def test_alarm_raised_then_cleared():
     t = CycleTracker()

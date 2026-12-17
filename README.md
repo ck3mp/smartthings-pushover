@@ -127,7 +127,7 @@ On the Docker host:
 
    ```
    INFO    main      logging to /data/logs, one file per day, keeping 28 days
-   INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started,maintenance
+   INFO    main      smartthings-pushover -> Pushover; events=alarm,alarm_cleared,cycle_cancelled,cycle_finished,cycle_paused,cycle_scheduled,cycle_started,finish_changed,maintenance
    INFO    main      washer: Washing machine @ 192.168.1.50:auto
    INFO    main      dryer: Tumble dryer @ 192.168.1.51:auto
    INFO    washer    discovered DTLS port 49154
@@ -242,6 +242,7 @@ client is already talking to it). At least one must be enabled.
 | `EVENT_PRIORITIES` | –     | Per-event overrides, e.g. `cycle_finished=1,phase_changed=-1` |
 | `QUIET_HOURS`    | –       | `22:00-07:00`: cap non-alarm priority inside this window (local time, see `TZ`) |
 | `QUIET_PRIORITY` | -1      | The cap applied during quiet hours                          |
+| `FINISH_CHANGE_S` | 900    | Seconds the finish estimate has to move from the last one you were sent before `finish_changed` (minimum 60) |
 | `ALARM_REPEAT_S` | 600     | Same alarm re-sent at most once per window; max 3 alarms per window; `0` disables |
 | `OFFLINE_AFTER_S` | 900    | Seconds unreachable before an `offline` event (minimum 60)  |
 | `TZ`             | UTC     | Time zone for Estimated Finish and Raised times, `QUIET_HOURS`, and log timestamps |
@@ -258,7 +259,7 @@ client is already talking to it). At least one must be enabled.
 ### Events
 
 `EVENTS` is a comma-separated list. Default:
-`cycle_scheduled,cycle_started,cycle_finished,cycle_paused,cycle_cancelled,alarm,alarm_cleared,maintenance`
+`cycle_scheduled,cycle_started,cycle_finished,cycle_paused,cycle_cancelled,finish_changed,alarm,alarm_cleared,maintenance`
 
 Every notification is titled with the appliance's name and consists of
 `Label: value` lines, labels in bold. Fields that don't apply are omitted.
@@ -292,6 +293,7 @@ Estimated Finish: 16:47
 | `cycle_paused`    | Paused mid-cycle                                             | Status, Phase, Time Remaining (no finish estimate while paused) |
 | `cycle_resumed`   | Resumed after a pause                                        | Status, Phase, Time Remaining, Estimated Finish |
 | `cycle_cancelled` | Stopped or powered off before finishing (also a cancelled Delay End) | Status, Programme, Phase, Time Remaining |
+| `finish_changed`  | The estimated finish has moved by `FINISH_CHANGE_S` (15 minutes) or more from the last one you were sent | Status: Finish Time Changed, Change (`1h 53m Later`), Time Remaining, Estimated Finish, Previous Estimate |
 | `phase_changed`   | Wash → Rinse → Spin (washer), Drying → Cooling (dryer)        | Status, Time Remaining, Estimated Finish, Percentage Complete |
 | `alarm`           | The appliance raises an error                                | Status: Error, Code, Meaning (4C water supply, 5C drain, DC door, …), Raised (local time); raw Details when the code is unknown |
 | `alarm_cleared`   | An error is cleared on the appliance (normal priority)       | Status: Cleared, Code, Meaning, Cleared (local time) |
@@ -470,6 +472,13 @@ it alone.
   start, not a resume. The appliance re-raises an alarm with a fresh
   timestamp each time it re-checks, so alarm rate limiting keys on the
   error code, not the message text.
+- **Finish estimate.** The remaining time can jump mid-cycle: a WW80 Cotton
+  wash went from about 1h 11m to 3h 04m left, 16 minutes in. The bridge
+  compares each estimate with the last one it sent you, in any message
+  with an Estimated Finish, and sends `finish_changed` once a move has
+  held for a minute. Ordinary drift is a few minutes and stays silent. A
+  long pause counts too, after the cycle resumes, unless `cycle_resumed`
+  is on and has already given the new time.
 - **Cycle end.** Detected from the `End` state or the `Finish` progress
   step (the washer reports `Finish` while still in `Run`, about a minute
   before the end). A transition from Run straight to Ready is reported as

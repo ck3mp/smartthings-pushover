@@ -31,6 +31,7 @@ EventKind = Literal[
     "cycle_paused",
     "cycle_resumed",
     "cycle_cancelled",
+    "finish_changed",
     "phase_changed",
     "alarm",
     "alarm_cleared",
@@ -50,6 +51,7 @@ DEFAULT_EVENTS: tuple[EventKind, ...] = (
     "cycle_finished",
     "cycle_paused",
     "cycle_cancelled",
+    "finish_changed",
     "alarm",
     "alarm_cleared",
     "maintenance",
@@ -351,6 +353,7 @@ class Config:
     quiet_priority: int = -1
 
     alarm_repeat_s: float = 600.0  # identical alarm content is re-sent at most this often
+    finish_change_s: float = 900.0  # how far the finish estimate moves before "finish_changed"
     offline_after_s: float = 900.0  # how long unreachable before "offline"
     health_interval_s: float = 300.0
     ping_interval_s: float = 25.0
@@ -432,6 +435,7 @@ class Config:
             quiet_hours=parse_quiet_hours(_env("QUIET_HOURS")),
             quiet_priority=_env_priority("QUIET_PRIORITY", -1),
             alarm_repeat_s=_env_float("ALARM_REPEAT_S", 600.0, minimum=0.0),
+            finish_change_s=_env_float("FINISH_CHANGE_S", 900.0, minimum=60.0),
             offline_after_s=_env_float("OFFLINE_AFTER_S", 900.0, minimum=60.0),
             health_interval_s=_env_float("HEALTH_INTERVAL_S", 300.0, minimum=30.0),
             ping_interval_s=_env_float("PING_INTERVAL_S", 25.0, minimum=5.0),
