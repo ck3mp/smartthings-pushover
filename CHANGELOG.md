@@ -6,6 +6,24 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-29
+
+### Fixed
+
+- A wash started soon after switching on could be announced as Eco 40-60,
+  with Eco's spin and rinses, whatever was chosen, and `Powered On` could
+  arrive after `Started`. The washer goes back to Eco 40-60 when it is
+  switched off, and while it isn't pushing changes the bridge read power,
+  settings and programme only every 15 s, but the state every 2 s. They
+  are now read again before `cycle_started` or `cycle_scheduled` is sent,
+  which adds about a second. Applies to the dryer too.
+- The finished message repeated the wrong programme, and restarting the
+  bridge during such a cycle lost its `Duration`. If the programme can't be
+  read at the start, the right one is now picked up within the first minute.
+- A push that carries only the fields that changed no longer wipes the
+  others until the next read, so `Temperature` or `Spin` can't go missing
+  from a message that way. Needs `smartthings-local` 0.1.19 or later.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added
@@ -155,7 +173,8 @@ First public release.
 - Verified live against a WW80CGC04DAEEU washer and a DV80CGC0B0AEEU
   dryer, including a real door-open alarm and Delay End.
 
-[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/ck3mp/smartthings-pushover/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/ck3mp/smartthings-pushover/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/ck3mp/smartthings-pushover/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/ck3mp/smartthings-pushover/compare/v1.1.0...v1.2.0
