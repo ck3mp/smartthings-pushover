@@ -28,6 +28,9 @@ Field = tuple[str, str]
 # A new finish estimate has to hold this long before it is announced, so a
 # stale sweep or someone still pressing buttons does not send a message.
 FINISH_SETTLE_S = 60.0
+# How long after a start a different programme code still corrects the one
+# remembered for the cycle: long enough for several 15 s reads.
+COURSE_SETTLE_S = 60.0
 
 
 def make_fields(*pairs: tuple[str, str | None]) -> tuple[Field, ...]:
@@ -266,6 +269,9 @@ def detect(
             events.append(Event("cycle_cancelled", name, _cancelled(was, tracker)))
         tracker._reset()
 
+    if not started_now and _course_was_stale(is_, tracker, now):
+        tracker.course = is_.course
+
     # ---- phase (Wash -> Rinse -> Spin) ---------------------------------
     if (
         is_.running
@@ -352,6 +358,22 @@ def detect(
         events.append(Event("child_lock", name, make_fields(("Child Lock", state))))
 
     return events
+
+
+def _course_was_stale(s: ApplianceState, t: CycleTracker, now: float) -> bool:
+    """The programme remembered at the start was read before the dial was
+    turned. The bridge re-reads it before announcing a start, so this only
+    matters when that read failed. It is limited to the first minute with
+    the power on because the WW80 goes back to Eco 40-60 at power-off, and
+    that can arrive before the state leaves `Run`."""
+    return (
+        t.started_at is not None
+        and now - t.started_at <= COURSE_SETTLE_S
+        and s.in_cycle
+        and s.power != "Off"
+        and s.course is not None
+        and s.course != t.course
+    )
 
 
 def _finish_moved(s: ApplianceState, t: CycleTracker, now: float) -> bool:

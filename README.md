@@ -424,7 +424,10 @@ it alone.
   Those only flow while it can also reach Samsung's cloud, so the bridge
   polls `/operational/state/vs/0` every 2 s idle / 1 s during a cycle as
   the guaranteed path. Warm resources (power, locks, course, alarms)
-  refresh every 15 s and the full tree every 5 min.
+  refresh every 15 s and the full tree every 5 min. When the state goes to
+  `Run`, power, settings and programme are read again before the start is
+  announced, because they can be 15 s behind it. A push can carry only the
+  fields that changed, so it is merged into what is already known.
 - **Events:** every cache change is flattened into an `ApplianceState`
   (`smartthings_pushover/appliance.py`; every kind shares one shape, the
   fields a kind lacks are just `None`) and diffed against the previous one
@@ -472,6 +475,13 @@ it alone.
   start, not a resume. The appliance re-raises an alarm with a fresh
   timestamp each time it re-checks, so alarm rate limiting keys on the
   error code, not the message text.
+- **Programme at the start.** The washer goes back to Eco 40-60 when it is
+  switched off. The bridge therefore re-reads the programme and settings
+  before it sends `cycle_started` or `cycle_scheduled`, which takes about a
+  second and at most three. If that read fails the message still goes out,
+  with the last known values and a `settings not re-read` warning in the
+  log; the programme in the finished message is corrected if the right one
+  is read within the first minute.
 - **Finish estimate.** The remaining time can jump mid-cycle: a WW80 Cotton
   wash went from about 1h 11m to 3h 04m left, 16 minutes in. The bridge
   compares each estimate with the last one it sent you, in any message

@@ -50,6 +50,12 @@ HEALTH_TICK_S = 15.0
 # or hot poll, briefly writing stale state into the cache (seen as a
 # phantom Pause/Run flap). Let the hot tier overwrite it before judging.
 SWEEP_SETTLE_S = 3.0
+# The state is polled every 1-2 s but power, settings and programme only
+# every 15 s. With pushes quiet, a wash started within 15 s of switching on
+# was announced as the power-on default (WW80, 2026-12-29: Bedding sent as
+# Eco 40-60, then "Powered On" after "Started"). So a start is held while
+# those are read again, for at most this long in total.
+START_READ_S = 3.0
 
 SessionFactory = Callable[..., Any]
 ProbeFn = Callable[..., Any]
@@ -89,6 +95,8 @@ class ApplianceBridge:
         self._sweep_settle_s = sweep_settle_s
         self._sweep_timer: threading.Timer | None = None
         self._sweep_lock = threading.Lock()
+        # The thread re-reading the settings of a start not yet announced.
+        self._start_read: threading.Thread | None = None
 
         self.tracker = CycleTracker(
             course_names=dict(app.course_names),
@@ -356,11 +364,16 @@ class ApplianceBridge:
             return
         source = "observe-reg" if delivery.registration else "observe"
         self.log.debug("%s %s %s", source, delivery.href, rep)
-        self.cache.apply_rep(delivery.href, rep, source=source)
+        # A push can carry only the fields that changed: the WW80 sent
+        # /washer/vs/0 with just rinseCycles on 2026-12-17, which wiped the
+        # temperature and spin until the next poll. An empty push is not a
+        # partial one: it is how /alarms/vs/0 says nothing is wrong.
+        partial = bool(rep) and not delivery.registration
+        self.cache.apply_rep(delivery.href, rep, source=source, merge=partial)
 
     def _on_cache_change(self, changed: bool, source: str) -> None:
-        if not changed or self._suppress_changes:
-            return
+        if not changed or self._suppress_changes or source == "start":
+            return  # `_read_then_evaluate` judges once, when all are in
         if source == "sweep":
             self._evaluate_after_settle()
             return
@@ -384,6 +397,49 @@ class ApplianceBridge:
         if not self.stop.is_set():
             self._evaluate("sweep")
 
+    def _hold_start(self) -> bool:
+        """Start re-reading what a start message needs, on its own thread:
+        the caller can be the session's reader, which has to stay free to
+        receive the replies. False if there is no session to read from.
+        Call with `_state_lock` held."""
+        with self._session_lock:
+            sess = self.session
+        if sess is None:
+            return False
+        self._start_read = threading.Thread(
+            target=self._read_then_evaluate,
+            args=(sess,),
+            daemon=True,
+            name=f"{self.app.kind}-start",
+        )
+        self._start_read.start()
+        return True
+
+    def _read_then_evaluate(self, sess: Any) -> None:
+        """Read power, settings and programme, then judge them together
+        with the state change, so one diff holds the whole start. A failed
+        read never loses the start: it goes out with the last known values."""
+        reps: dict[str, dict[str, Any]] = {}
+        deadline = time.monotonic() + START_READ_S
+        try:
+            for path in appliance.start_paths(self.app.kind):
+                sess.pace()
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError(f"not done within {START_READ_S:.0f}s")
+                code, payload = sess.get(list(path), timeout=left)
+                rep = cbor2.loads(payload) if code == COAP_CONTENT else None
+                if not isinstance(rep, dict):
+                    raise RuntimeError(f"/{'/'.join(path)} -> {fmt_code(code)}")
+                reps["/" + "/".join(path)] = rep
+        except Exception as e:  # noqa: BLE001 - announce with what we have
+            self.log.warning("start: settings not re-read, may be out of date: %s", e)
+        # All at once, so a sweep that began earlier can't land in between.
+        if self._start_read is threading.current_thread():
+            for href, rep in reps.items():
+                self.cache.apply_rep(href, rep, source="start")
+        self._evaluate("start")
+
     def current_state(self) -> appliance.ApplianceState:
         return appliance.flatten(self.cache.snapshot())
 
@@ -393,6 +449,17 @@ class ApplianceBridge:
             self._log_resource_changes(links, source)
             cur = appliance.flatten(links)
             prev = self._last_state
+            reading = self._start_read
+            if source == "start" and (
+                reading is not threading.current_thread() or self._suppress_changes
+            ):
+                return  # the session dropped; the reconnect's seed judges it
+            if source in ("start", "seed"):
+                self._start_read = None
+            elif reading is not None:
+                return  # a start is waiting for its settings
+            elif prev is not None and not prev.running and cur.running and self._hold_start():
+                return
             if prev == cur:
                 return
             events = detect(prev, cur, self.tracker, self.app.name, outage_s=outage_s)

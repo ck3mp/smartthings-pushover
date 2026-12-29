@@ -576,7 +576,7 @@ dev = [
 requires-dist = [
     { name = "cbor2", specifier = ">=5.6" },
     { name = "pyopenssl", specifier = ">=23.1" },
-    { name = "smartthings-local", specifier = ">=0.1.16,<0.2" },
+    { name = "smartthings-local", specifier = ">=0.1.19,<0.2" },
 ]
 
 [package.metadata.requires-dev]

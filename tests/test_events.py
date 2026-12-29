@@ -127,6 +127,47 @@ def test_cycle_started_fields():
     assert t.started_at == 1000.0
 
 
+def _started_with_a_stale_course():
+    """WW80, 2026-12-29: `Run` was read before power and programme."""
+    t = CycleTracker(course_names={"1C": "Eco 40-60", "06": "Bedding"})
+    run = st(power="Off", machine_state="Run", remaining_s=6000)
+    assert kinds(detect(st(power="Off"), run, t, NAME, now=0.0)) == ["cycle_started"]
+    return t, run
+
+
+def test_stale_course_is_corrected_in_the_first_minute():
+    t, run = _started_with_a_stale_course()
+    on = st(machine_state="Run", remaining_s=6000)
+    bedding = st(machine_state="Run", remaining_s=6000, course="06", spin="800", rinse="3")
+    assert kinds(detect(run, on, t, NAME, now=4.0)) == ["power_on"]
+    assert detect(on, bedding, t, NAME, now=5.0) == []
+    done = st(machine_state="Run", progress="Finish", course="06", remaining_s=60)
+    evs = detect(bedding, done, t, NAME, now=6000.0)
+    assert f(evs[0])["Programme"] == "Bedding" and f(evs[0])["Duration"] == "1h 40m"
+
+
+def test_course_reset_at_power_off_does_not_rename_the_cycle():
+    """The WW80 goes back to 1C when switched off, before leaving `Run`
+    (pushes on 2026-12-17: power Off, then course, then state)."""
+    for off_at in (30.0, 1800.0):
+        t = CycleTracker(course_names={"1C": "Eco 40-60", "06": "Bedding"})
+        run = st(machine_state="Run", progress="Wash", course="06", remaining_s=5000)
+        detect(st(course="06"), run, t, NAME, now=0.0)
+        off = st(power="Off", machine_state="Run", progress="Wash", course="06", remaining_s=5000)
+        reset = st(power="Off", machine_state="Run", progress="Wash", remaining_s=5000)
+        assert kinds(detect(run, off, t, NAME, now=off_at)) == ["power_off"]
+        assert detect(off, reset, t, NAME, now=off_at) == []
+        evs = detect(reset, st(power="Off"), t, NAME, now=off_at)
+        assert kinds(evs) == ["cycle_cancelled"] and f(evs[0])["Programme"] == "Bedding"
+
+
+def test_course_is_not_corrected_after_the_first_minute():
+    t, run = _started_with_a_stale_course()
+    later = st(machine_state="Run", remaining_s=5900, course="06")
+    detect(run, later, t, NAME, now=61.0)
+    assert t.course == "1C"
+
+
 def test_unknown_course_shows_code():
     t = CycleTracker()
     evs = detect(st(), st(machine_state="Run"), t, NAME)
