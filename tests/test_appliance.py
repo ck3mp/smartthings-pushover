@@ -189,6 +189,9 @@ def test_paths_per_kind():
     assert ("st", "dryercourse", "vs", "0") in appliance.observe_paths("dryer")
     assert ("st", "washercourse", "vs", "0") not in appliance.observe_paths("dryer")
     assert ("st", "washercourse", "vs", "0") in appliance.warm_paths("washer")
+    # Re-read before a start is announced: power, settings, programme.
+    assert appliance.start_paths("dryer") == (
+        ("power", "vs", "0"), ("washer", "vs", "0"), ("st", "dryercourse", "vs", "0"))
     for kind in appliance.KINDS:
         for tier in appliance.poll_tiers(kind):
             for path in tier.paths:

@@ -70,7 +70,10 @@ the appliance reports locally is logged when it changes, as
 the countdown fields and power/water readings). Fields are read at
 different cadences: operational state every 1-2 s, warm resources every
 15 s, everything else (e.g. `/course/vs/0`) only at the 5-minute sweep,
-so look up to 5 minutes after the app's time. Check the window also has
+so look up to 5 minutes after the app's time. Power, settings and
+programme are also read when the state goes to `Run`, before the start is
+announced (source `start`; a `settings not re-read` warning means that
+failed). Check the window also has
 `sweep complete` lines, no `timeout` / `session error` warnings, and a
 `health:` line with `connected=True`. If all that holds and no
 `resource changed` line appears, the appliance didn't report it locally

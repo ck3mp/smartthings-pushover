@@ -37,6 +37,7 @@ __all__ = [
     "parse_hms",
     "poll_tiers",
     "resource_changes",
+    "start_paths",
     "supported_course_codes",
     "warm_paths",
     "watched_resources",
@@ -60,6 +61,13 @@ _COMMON_WARM: tuple[tuple[str, ...], ...] = (
 
 def warm_paths(kind: str) -> tuple[tuple[str, ...], ...]:
     return (*_COMMON_WARM, spec(kind).course_path)
+
+
+def start_paths(kind: str) -> tuple[tuple[str, ...], ...]:
+    """What a start message says besides the operational state: power,
+    settings and programme. Warm resources, so when pushes are quiet they
+    can be 15 s behind the state that says `Run`."""
+    return (("power", "vs", "0"), ("washer", "vs", "0"), spec(kind).course_path)
 
 
 def observe_paths(kind: str) -> tuple[tuple[str, ...], ...]:

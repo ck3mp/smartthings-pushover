@@ -116,6 +116,17 @@ def messages(sender):
     return [plain(m).splitlines()[0] for m in sender.submitted]
 
 
+def start_announced(bridge):
+    """A start is sent from its own thread, once its settings are re-read."""
+    deadline = time.monotonic() + 3
+    while bridge._start_read is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert bridge._start_read is None
+    for th in threading.enumerate():
+        if th.name == f"{bridge.app.kind}-start":
+            th.join(3)
+
+
 # ---- seed ------------------------------------------------------------------
 def test_seed_mid_cycle_is_silent_and_remembers_course():
     """Regression: the seed applied resources one by one with the change
@@ -268,9 +279,160 @@ def test_failed_seed_does_not_leave_evaluation_suppressed():
     time.sleep(0.2)
     deliver(bridge, "/operational/state/vs/0",
             with_state(IDLE_LINKS, "Run", "Wash")["/operational/state/vs/0"])
+    start_announced(bridge)
     assert messages(sender) == ["Status: Started"]
     bridge.request_stop()
     t.join(3)
+
+
+# ---- start: settings re-read before the message ----------------------------
+# WW80, 2026-12-29, pushes quiet. Between two 15 s reads it was switched on,
+# set to Bedding and started; the 2 s state poll saw `Run` first:
+#   11:37:51 state 'Ready' -> 'Run', remaining 01:40:00
+#   11:37:55 power 'Off' -> 'On'
+#   11:37:56 rinseCycles '2' -> '3', spinLevel '1400' -> '800',
+#            washerMode 'Table_02_Course_1C' -> 'Table_02_Course_06'
+STATE_HREF = "/operational/state/vs/0"
+BEDDING = {
+    **with_state(IDLE_LINKS, "Run", "None", "01:40:00"),
+    "/power/vs/0": {"x.com.samsung.da.power": "On"},
+    "/washer/vs/0": {
+        "x.com.samsung.da.waterTemperature": "40",
+        "x.com.samsung.da.spinLevel": "800",
+        "x.com.samsung.da.rinseCycles": "3",
+    },
+    "/st/washercourse/vs/0": {
+        "x.com.samsung.da.st.washerMode": "Table_02_Course_06",
+        "x.com.samsung.da.st.courseTable": "Table_02",
+    },
+}
+
+
+class GatedSession(FakeSession):
+    """GETs wait for `gate`, then answer (or raise `error`)."""
+
+    def __init__(self, links, *, error=None, **kw):
+        super().__init__(links, **kw)
+        self.gate = threading.Event()
+        self.error = error
+
+    def get(self, path, *a, **k):
+        assert self.gate.wait(3)
+        if self.error is not None:
+            raise self.error
+        return super().get(path, *a, **k)
+
+
+def make_idle_bridge(session, **over):
+    """Seeded while the washer was off, then left with `session` open."""
+    app = ApplianceConfig(kind="washer", ip="192.0.2.10", port=49154, name="Washer",
+                          course_names={"1C": "Eco 40-60", "06": "Bedding"})
+    bridge, sender, _ = make_bridge(dict(IDLE_LINKS), make_cfg(appliances=(app,), **over))
+    bridge.seed(FakeSession(IDLE_LINKS))
+    bridge.session = session
+    return bridge, sender
+
+
+def test_start_rereads_power_settings_and_programme():
+    sess = GatedSession(BEDDING)
+    bridge, sender = make_idle_bridge(sess)
+    bridge.cache.apply_rep(STATE_HREF, BEDDING[STATE_HREF], source="poll")
+    # Later polls don't announce it with the old settings either.
+    tick = with_state(BEDDING, "Run", "None", "01:39:00")[STATE_HREF]
+    bridge.cache.apply_rep(STATE_HREF, tick, source="poll")
+    assert sender.submitted == []
+    sess.gate.set()
+    start_announced(bridge)
+    assert sess.gets == [("power", "vs", "0"), ("washer", "vs", "0"),
+                         ("st", "washercourse", "vs", "0")]
+    assert messages(sender) == ["Status: Powered On", "Status: Started"]
+    started = plain(sender.submitted[1])
+    assert "Programme: Bedding\nTemperature: 40°\nSpin: 800 rpm\nRinses: 3" in started
+    assert "Time Remaining: 1h 39m" in started
+    # The regular 15 s reads then have nothing new to say.
+    for href in ("/power/vs/0", "/washer/vs/0", "/st/washercourse/vs/0"):
+        bridge.cache.apply_rep(href, BEDDING[href], source="poll")
+    assert len(sender.submitted) == 2
+    deliver(bridge, STATE_HREF, with_state(BEDDING, "Run", "Finish", "00:01:00")[STATE_HREF])
+    assert "Status: Complete\nProgramme: Bedding" in plain(sender.submitted[-1])
+
+
+def test_start_by_push_does_not_block_the_reader_thread():
+    sess = GatedSession(BEDDING)
+    bridge, sender = make_idle_bridge(sess)
+    t0 = time.monotonic()
+    deliver(bridge, STATE_HREF, BEDDING[STATE_HREF])  # the GETs are still waiting
+    assert time.monotonic() - t0 < 1 and sender.submitted == []
+    sess.gate.set()
+    start_announced(bridge)
+    assert messages(sender) == ["Status: Powered On", "Status: Started"]
+
+
+def test_failed_reread_still_announces_and_the_programme_is_corrected(caplog):
+    sess = GatedSession(BEDDING, error=TimeoutError("no reply"))
+    sess.gate.set()
+    bridge, sender = make_idle_bridge(sess)
+    with caplog.at_level(logging.WARNING, logger="test"):
+        bridge.cache.apply_rep(STATE_HREF, BEDDING[STATE_HREF], source="poll")
+        start_announced(bridge)
+    assert messages(sender) == ["Status: Started"]
+    assert "Programme: Eco 40-60" in plain(sender.submitted[0])
+    assert any("settings not re-read" in r.message for r in caplog.records)
+    for href in ("/power/vs/0", "/washer/vs/0", "/st/washercourse/vs/0"):
+        bridge.cache.apply_rep(href, BEDDING[href], source="poll")
+    assert bridge.tracker.course == "06"
+    deliver(bridge, STATE_HREF, with_state(BEDDING, "Run", "Finish", "00:01:00")[STATE_HREF])
+    assert "Status: Complete\nProgramme: Bedding" in plain(sender.submitted[-1])
+
+
+def test_delayed_start_rereads_the_programme():
+    armed = {**BEDDING, STATE_HREF: {
+        **with_state(IDLE_LINKS, "Run", "None", "04:00:00")[STATE_HREF],
+        "x.com.samsung.da.delayEndTime": "04:00:00"}}
+    sess = GatedSession(armed)
+    sess.gate.set()
+    bridge, sender = make_idle_bridge(sess)
+    bridge.cache.apply_rep(STATE_HREF, armed[STATE_HREF], source="poll")
+    start_announced(bridge)
+    assert messages(sender) == ["Status: Powered On", "Status: Delayed Start Armed"]
+    assert "Programme: Bedding" in plain(sender.submitted[1])
+
+
+def test_reconnect_during_the_reread_announces_the_start_once():
+    sess = GatedSession(BEDDING, error=ConnectionError("closed"))
+    bridge, sender = make_idle_bridge(sess)
+    bridge.cache.apply_rep(STATE_HREF, BEDDING[STATE_HREF], source="poll")
+    reader = bridge._start_read
+    bridge.seed(FakeSession(BEDDING))  # the reconnect reads the whole tree
+    assert messages(sender) == ["Status: Powered On", "Status: Started"]
+    assert "Programme: Bedding" in plain(sender.submitted[1])
+    sess.gate.set()
+    reader.join(3)
+    assert not reader.is_alive() and len(sender.submitted) == 2
+
+
+# ---- partial pushes --------------------------------------------------------
+def test_partial_push_keeps_the_other_fields():
+    """WW80, 2026-12-17: a push of /washer/vs/0 with only rinseCycles
+    dropped spinLevel and waterTemperature until the next poll."""
+    bridge, _, _ = make_bridge(dict(IDLE_LINKS))
+    bridge.seed(FakeSession(IDLE_LINKS))
+    deliver(bridge, "/washer/vs/0", {"x.com.samsung.da.rinseCycles": "3"})
+    state = bridge.current_state()
+    assert (state.rinse, state.spin, state.water_temp) == ("3", "1400", "40")
+    # A poll carries the whole resource, so a field missing there is gone.
+    bridge.cache.apply_rep("/washer/vs/0", {"x.com.samsung.da.rinseCycles": "3"}, source="poll")
+    assert bridge.current_state().spin is None
+
+
+def test_empty_push_clears_an_alarm():
+    bridge, _, _ = make_bridge(dict(IDLE_LINKS))
+    bridge.seed(FakeSession(IDLE_LINKS))
+    deliver(bridge, "/alarms/vs/0",
+            {"x.com.samsung.da.items": [{"x.com.samsung.da.code": "5C"}]})
+    assert bridge.current_state().alarms
+    deliver(bridge, "/alarms/vs/0", {})
+    assert bridge.current_state().alarms == ()
 
 
 # ---- dispatch --------------------------------------------------------------

@@ -1,6 +1,6 @@
 [project]
 name = "smartthings-pushover"
-version = "1.3.0"
+version = "1.3.1"
 description = "Forward Samsung washer and dryer state changes to Pushover over local CoAP-DTLS."
 readme = "README.md"
 license = "MIT"
@@ -8,8 +8,9 @@ requires-python = ">=3.12"
 authors = [{ name = "ck3mp" }]
 dependencies = [
     # The DTLS/CoAP transport + polling layer. 0.1.16 is the first release
-    # with the ObserveDelivery callback and the concurrent port probe.
-    "smartthings-local>=0.1.16,<0.2",
+    # with the ObserveDelivery callback and the concurrent port probe; 0.1.19
+    # added StateCache.apply_rep(merge=) for partial pushes.
+    "smartthings-local>=0.1.19,<0.2",
     "cbor2>=5.6",
     # 23.x added set_ciphertext_mtu, which the DTLS handshake needs so the
     # client cert fits in one datagram (TizenRT drops the second fragment).
